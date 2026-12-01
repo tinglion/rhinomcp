@@ -17,11 +17,47 @@
   
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="4.8.0" />
-    <PackageReference Include="Grasshopper" Version="8.17.25066.7001" />
     <PackageReference Include="Microsoft.WindowsDesktop.App.Ref" Version="8.0.6" GeneratePathProperty="true" ExcludeAssets="all" PrivateAssets="all" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
-    <PackageReference Include="RhinoCommon" Version="8.17.25066.7001" ExcludeAssets="runtime" />
     <PackageReference Include="System.Drawing.Common" Version="8.0.0" />
+  </ItemGroup>
+
+  <!--
+    Local Rhino SDK references, used instead of the RhinoCommon/Grasshopper
+    NuGet packages so the plugin can be built against the Rhino build that is
+    actually installed here (NuGet only carries the latest SR, and the feed is
+    unreachable offline). Private=false: Rhino supplies these at load time, so
+    they must not be copied next to the .rhp.
+
+    Override with -p:RhinoSystemDir=... / -p:GrasshopperDir=... to build
+    against a different Rhino install.
+  -->
+  <PropertyGroup>
+    <RhinoSystemDir Condition="'$(RhinoSystemDir)' == ''">E:\programs\Rhino 8\System</RhinoSystemDir>
+    <GrasshopperDir Condition="'$(GrasshopperDir)' == ''">E:\programs\Rhino 8\Plug-ins\Grasshopper</GrasshopperDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="RhinoCommon">
+      <HintPath>$(RhinoSystemDir)\RhinoCommon.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Rhino.UI">
+      <HintPath>$(RhinoSystemDir)\Rhino.UI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Eto">
+      <HintPath>$(RhinoSystemDir)\Eto.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Grasshopper">
+      <HintPath>$(GrasshopperDir)\Grasshopper.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="GH_IO">
+      <HintPath>$(GrasshopperDir)\GH_IO.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
   </ItemGroup>
 
   <ItemGroup Condition="'$(PkgMicrosoft_WindowsDesktop_App_Ref)' != ''">

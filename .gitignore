@@ -14,6 +14,11 @@ rhino_mcp_server/
 .codex/
 .idea/
 .claude/
+# build artifacts
+plugin/bin/
+plugin/obj/
+plugin/dist/
+plugin/dist_flat/
 AGENTS.md
 CLAUDE.md
 GRASSHOPPER_MCP_IMPLEMENTATION_PLAN.md

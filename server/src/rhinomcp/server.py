@@ -30,6 +30,30 @@ if RHINO_HOST not in ("127.0.0.1", "::1", "localhost") and not RHINO_ALLOW_REMOT
         "set RHINO_MCP_ALLOW_REMOTE=1 to acknowledge the risk and proceed."
     )
 RHINO_TIMEOUT = float(os.getenv("RHINO_MCP_TIMEOUT", "15.0"))
+# Transport the MCP client talks to. "streamable-http" (default) serves on
+# RHINO_MCP_HTTP_HOST/PORT; "stdio" is the classic pipe-based mode for clients
+# that spawn the server themselves.
+# NB: distinct from RHINO_MCP_HOST/PORT above, which address the Rhino-side
+# TCP bridge (1999). These two address the client-facing listener.
+RHINO_MCP_TRANSPORT = os.getenv("RHINO_MCP_TRANSPORT", "streamable-http").lower()
+RHINO_MCP_HTTP_HOST = os.getenv("RHINO_MCP_HTTP_HOST", "0.0.0.0")
+RHINO_MCP_HTTP_PORT = int(os.getenv("RHINO_MCP_HTTP_PORT", "12003"))
+# Binding the client-facing listener to a non-loopback address exposes every
+# tool, including arbitrary-code execution, to the network. Opt in explicitly.
+RHINO_MCP_HTTP_ALLOW_REMOTE = os.getenv("RHINO_MCP_HTTP_ALLOW_REMOTE", "").lower() in (
+    "1",
+    "true",
+    "yes",
+)
+# Binding the client-facing listener to a non-loopback address exposes every
+# tool, including arbitrary-code execution, to the network. This is the
+# historical default, so it is a loud warning rather than a hard failure; set
+# RHINO_MCP_HTTP_ALLOW_REMOTE=1 to silence it.
+RHINO_MCP_HTTP_EXPOSED = (
+    RHINO_MCP_TRANSPORT == "streamable-http"
+    and RHINO_MCP_HTTP_HOST not in ("127.0.0.1", "::1", "localhost")
+    and not RHINO_MCP_HTTP_ALLOW_REMOTE
+)
 # Opt-in perception: when enabled, every mutating command carries an
 # `include_delta` flag on the envelope, and the plugin attaches a `_delta` block
 # (created_ids / deleted_ids / count_before / count_after) to the result so a
@@ -520,8 +544,15 @@ async def server_lifespan(server: FastMCP) -> AsyncIterator[Dict[str, Any]]:
         logger.info("RhinoMCP server shut down")
 
 
-# Create the MCP server with lifespan support
-mcp = FastMCP("RhinoMCP", lifespan=server_lifespan)
+# Create the MCP server with lifespan support.
+# host/port are accepted by FastMCP for the HTTP transports and ignored in
+# stdio mode, so it is safe to always pass them.
+mcp = FastMCP(
+    "RhinoMCP",
+    lifespan=server_lifespan,
+    host=RHINO_MCP_HTTP_HOST,
+    port=RHINO_MCP_HTTP_PORT,
+)
 
 
 # ============================================================================
@@ -634,7 +665,23 @@ def get_rhino_connection():
 # Main execution
 def main():
     """Run the MCP server"""
-    mcp.run()
+    if RHINO_MCP_TRANSPORT == "stdio":
+        mcp.run()
+    else:
+        if RHINO_MCP_HTTP_EXPOSED:
+            logger.warning(
+                f"Listening on {RHINO_MCP_HTTP_HOST}:{RHINO_MCP_HTTP_PORT} — the "
+                "MCP endpoint is reachable from the network and exposes tools "
+                "that execute arbitrary code in Rhino. Bind "
+                "RHINO_MCP_HTTP_HOST=127.0.0.1 unless remote access is needed, "
+                "or set RHINO_MCP_HTTP_ALLOW_REMOTE=1 to acknowledge the risk."
+            )
+        logger.info(
+            f"Serving {RHINO_MCP_TRANSPORT} on "
+            f"http://{RHINO_MCP_HTTP_HOST}:{RHINO_MCP_HTTP_PORT}"
+            f"{mcp.settings.streamable_http_path}"
+        )
+        mcp.run(transport=RHINO_MCP_TRANSPORT)
 
 
 if __name__ == "__main__":
