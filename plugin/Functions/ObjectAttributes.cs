@@ -26,7 +26,7 @@ public partial class RhinoMCPFunctions
             throw new ArgumentException("update_object_attributes requires at least one attribute update.");
 
         var obj = getObjectByIdOrName(parameters);
-        var attrs = obj.Attributes;
+        var attrs = obj.Attributes.Duplicate();
         var attributesModified = false;
 
         if (parameters["visible"]?.Type == JTokenType.Boolean &&
@@ -55,7 +55,7 @@ public partial class RhinoMCPFunctions
             var layerName = parameters["layer"]!.ToString();
             var layer = FindLayerByNameOrFullPath(doc, layerName);
             if (layer == null)
-                throw new InvalidOperationException($"Layer '{layerName}' not found.");
+                throw McpException.LayerNotFound(layerName);
 
             attrs.LayerIndex = layer.Index;
             attributesModified = true;
@@ -73,7 +73,9 @@ public partial class RhinoMCPFunctions
         {
             var materialIndex = parameters["material_index"]!.ToObject<int>();
             if (materialIndex < -1 || materialIndex >= doc.Materials.Count)
-                throw new InvalidOperationException($"Material index {materialIndex} is outside the document material table.");
+                throw McpException.InvalidArgumentError(
+                    $"Material index {materialIndex} is outside the document material table",
+                    $"Use -1 for the layer material or an index from 0 to {doc.Materials.Count - 1}.");
 
             attrs.MaterialIndex = materialIndex;
             attrs.MaterialSource = materialIndex == -1
@@ -123,7 +125,7 @@ public partial class RhinoMCPFunctions
                          property.Value.Type == JTokenType.Float ||
                          property.Value.Type == JTokenType.Boolean)
                 {
-                    attrs.SetUserString(property.Name, property.Value.ToString(Formatting.None));
+                    attrs.SetUserString(property.Name, property.Value.ToString(Formatting.None, Array.Empty<JsonConverter>()));
                 }
                 else
                 {

@@ -9,7 +9,7 @@
   
   <PropertyGroup>
     <!-- Specifies information for Assembly and Yak -->
-    <Version>0.3.2</Version>
+    <Version>0.5.2</Version>
     <Title>rhinomcp</Title>
     <Company>Jingcheng Chen</Company>
     <Description>Rhino integration through the Model Context Protocol</Description>
@@ -18,6 +18,10 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="4.8.0" />
     <PackageReference Include="Microsoft.WindowsDesktop.App.Ref" Version="8.0.6" GeneratePathProperty="true" ExcludeAssets="all" PrivateAssets="all" />
+    <!-- Keep Newtonsoft.Json at the version Rhino 8 bundles (13.0.3). Rhino loads its
+         own copy before any plugin, so the plugin binds to that copy at runtime. Compiling
+         against a newer package lets the compiler pick overloads Rhino's copy lacks:
+         0.4.0 shipped exactly that regression in update_object_attributes. -->
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <PackageReference Include="System.Drawing.Common" Version="8.0.0" />
   </ItemGroup>
@@ -66,6 +70,23 @@
       <Private>false</Private>
     </Reference>
   </ItemGroup>
+
+  <!-- Build the Windows tray app that lists every Rhino running a server
+       (started by mcpstart / mcpwindow) and ship it next to the .rhp. It also
+       builds on macOS and Linux, so a Yak package made there includes it. -->
+  <Target Name="BuildStatusTray" AfterTargets="Build" Condition="'$(TargetFramework)' != ''">
+    <!-- Restore in its own evaluation first: dotnet build only restores this project. -->
+    <MSBuild Projects="../tray/RhinoMCPTray.csproj" Targets="Restore"
+             Properties="Configuration=$(Configuration);MSBuildRestoreSessionId=$([System.Guid]::NewGuid())"
+             RemoveProperties="TargetFramework;RuntimeIdentifier" />
+    <MSBuild Projects="../tray/RhinoMCPTray.csproj" Properties="Configuration=$(Configuration)" RemoveProperties="TargetFramework;RuntimeIdentifier" Targets="Build">
+      <Output TaskParameter="TargetOutputs" ItemName="StatusTrayExe" />
+    </MSBuild>
+    <ItemGroup>
+      <StatusTrayFiles Include="@(StatusTrayExe);@(StatusTrayExe->'%(FullPath).config')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(StatusTrayFiles)" DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true" />
+  </Target>
 
   <!--
     Post-build install into the Mac user-level Rhino Plug-ins directory.

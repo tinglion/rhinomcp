@@ -26,6 +26,9 @@ Grasshopper definitions for you, just by chatting.
 
 ## Highlights
 
+For development of the autonomous improvement experiments, start with the
+[continuation guide](experiments/CONTINUE.md).
+
 - Describe what you want and the assistant builds it in Rhino.
 - It reads your document and can capture the viewport, so it works from what is actually on screen.
 - It scripts Grasshopper for you: finding components, wiring them, setting sliders, and solving.
@@ -91,7 +94,27 @@ Three steps: install the Rhino plugin, connect your AI client, then start the br
 
 ### 1. Install the Rhino plugin
 
+**Requirements:** Rhino 8.20 or later (Windows or Mac), running on .NET 8. The plugin is built only
+for .NET 8 and Rhino 8.20 is the first release that uses it by default; older Rhino versions can't
+load it.
+
 In Rhino, open **Tools → Package Manager**, search for **`rhinomcp`**, and click **Install**. Restart Rhino.
+
+<details>
+<summary><code>mcpstart</code> is an unknown command</summary>
+
+Package Manager installs the package even when Rhino can't load the plugin inside it, and Rhino
+doesn't say why. If `mcpstart` is unknown after a restart:
+
+1. Check **Tools → Options → Plug-ins** (Mac: **Rhino → Settings → Plug-ins**). If RhinoMCP is
+   missing or not loaded, continue below.
+2. Update Rhino 8 to the latest service release (**Help → Check for Updates**); `SystemInfo` shows
+   your version, which must be 8.20 or later.
+3. On Windows, run **`SetDotNetRuntime`**, choose **`NETCore`**, and restart Rhino. Rhino running on
+   .NET Framework can't load the plugin. `SystemInfo` shows the runtime in use (it should say
+   .NET 8).
+
+</details>
 
 ### 2. Connect your AI client
 
@@ -108,13 +131,13 @@ Please install https://github.com/jingcheng-chen/rhinomcp as a local MCP server 
 **Codex**, in one command:
 
 ```bash
-codex mcp add rhino --env RHINO_MCP_HOST=127.0.0.1 -- uvx rhinomcp
+codex mcp add rhino --env RHINO_MCP_HOST=127.0.0.1 -- uvx rhinomcp@latest
 ```
 
 **Claude Code**, in one command:
 
 ```bash
-claude mcp add rhino -- uvx rhinomcp
+claude mcp add rhino -- uvx rhinomcp@latest
 ```
 
 **ChatGPT:** use Codex for the local setup above. ChatGPT apps/MCP connectors currently connect
@@ -128,7 +151,7 @@ You can also manually edit the config yourself:
   "mcpServers": {
     "rhino": {
       "command": "uvx",
-      "args": ["rhinomcp"],
+      "args": ["rhinomcp@latest"],
       "env": {
         "RHINO_MCP_HOST": "127.0.0.1"
       }
@@ -155,7 +178,7 @@ To clean up a stale `rhinomcp` process each time your client launches:
   "mcpServers": {
     "rhino": {
       "command": "sh",
-      "args": ["-c", "killall rhinomcp 2>/dev/null; uvx rhinomcp"]
+      "args": ["-c", "killall rhinomcp 2>/dev/null; uvx rhinomcp@latest"]
     }
   }
 }
@@ -168,7 +191,7 @@ To clean up a stale `rhinomcp` process each time your client launches:
   "mcpServers": {
     "rhino": {
       "command": "cmd",
-      "args": ["/c", "taskkill /F /IM rhinomcp.exe 2>nul & uvx rhinomcp"]
+      "args": ["/c", "taskkill /F /IM rhinomcp.exe 2>nul & uvx rhinomcp@latest"]
     }
   }
 }
@@ -181,6 +204,74 @@ To clean up a stale `rhinomcp` process each time your client launches:
 With Rhino open, type **`mcpstart`** in the command line. This starts the TCP bridge the server
 connects to (`mcpstop` ends it). Run it once per Rhino session.
 
+`mcpstatus` prints the port, the document and the connected clients. On Windows, `mcpwindow` opens
+the tray window that lists every running Rhino (see "Several Rhino instances at once").
+
+<details>
+<summary>Several Rhino instances at once</summary>
+
+Each Rhino runs its own bridge on its own port. Without a port, `mcpstart` takes the first free one
+from 1999 to 2008, so the first Rhino keeps 1999 and the next one gets 2000. To pin a port, use
+`-mcpstart Port=2000` (in a startup macro: `_-mcpstart _Port=2000 _Enter`), or start Rhino with the
+`RHINO_MCP_PORT` environment variable set. The port appears in the command line, in `mcpstatus`
+and, on Windows, at the start of the window title (`[MCP:2000] Rhinoceros 8`).
+
+Give the MCP client one server entry per instance, differing only in `RHINO_MCP_PORT`:
+
+```json
+{
+  "mcpServers": {
+    "rhino":   { "command": "uvx", "args": ["rhinomcp"], "env": { "RHINO_MCP_PORT": "1999" } },
+    "rhino-2": { "command": "uvx", "args": ["rhinomcp"], "env": { "RHINO_MCP_PORT": "2000" } }
+  }
+}
+```
+
+If the port is taken, `mcpstart` says so and starts nothing rather than reaching the wrong Rhino.
+
+On Windows, `mcpstart` also puts a RhinoMCP icon in the notification area. One icon serves every
+Rhino: click it (or run `mcpwindow`) for a list of the running instances with their port, the MCP
+entry that reaches each one (read from `~/.claude.json`), the open Rhino and Grasshopper documents,
+and the connected clients with their latest command. Clicking an instance brings that Rhino to the
+front. Each Rhino writes its state to `%LOCALAPPDATA%\RhinoMCP\instances`; the icon goes away once
+no Rhino runs a server.
+
+</details>
+
+### Staying up to date
+
+RhinoMCP has three parts that update separately:
+
+- **Python server.** `uvx rhinomcp@latest` asks PyPI for the newest release every time your
+  client starts the server; plain `uvx rhinomcp` keeps the first version it downloaded. If you
+  work offline, install it once with `uv tool install rhinomcp` and run `uv tool upgrade rhinomcp`
+  when convenient.
+- **Rhino plugin.** Installed through the Package Manager, Rhino checks for updates at startup and
+  installs them when "Automatically update packages when Rhino starts" is enabled; the new version
+  loads on the next restart. A plugin installed by dragging a `.rhp` into Rhino is not updated.
+- **AI client.** It reads the tool list when it launches the server, so restart the client (or
+  reconnect the server) after an update.
+
+The server reads the plugin's version when it connects and warns in its log when the two differ.
+A tool that needs a newer plugin fails with an update instruction instead of silently doing
+something else, and `describe_capabilities` reports both versions.
+
+### Claude Code plugin (optional)
+
+This repository is also a Claude Code plugin marketplace. The `rhinomcp` plugin adds three agents
+(`rhino-modeler`, `rhino-inspector` and `grasshopper-builder`) and two commands: `/scene`
+summarizes the open document and `/snapshot [display mode]` captures the viewport and reports what
+it shows.
+
+```bash
+claude plugin marketplace add jingcheng-chen/rhinomcp
+claude plugin install rhinomcp@rhinomcp
+```
+
+Inside a Claude Code session the same steps are `/plugin marketplace add jingcheng-chen/rhinomcp`
+and `/plugin install rhinomcp@rhinomcp`. The plugin does not start the MCP server: configure it
+as `rhino` as described in step 2 above, since the agents call tools named `mcp__rhino__*`.
+
 ## Usage
 
 With the bridge running and your client connected, you'll see the RhinoMCP tools. From there, just
@@ -192,6 +283,31 @@ chat: ask the assistant to model something, inspect your scene, or build a Grass
 For Grasshopper, you only need Rhino open with `mcpstart` running. The assistant can open or create
 the Grasshopper document itself, then build the definition. For example: _"create a point attractor
 pattern with cylinders that have different heights."_
+
+<details>
+<summary>One undo step for a multi-step change</summary>
+
+Rhino records one undo step per tool call, so taking back an agent's work can take many presses of
+Undo. Between `begin_undo_group` and `end_undo_group`, every change to the document is one undo step,
+listed as `MCP: <name>`. An agent can call the two tools around a multi-step edit. A host that knows
+where an agent turn starts and ends can send the same commands over the bridge itself, each as one
+length-prefixed frame (see `contracts/README.md`). Put the same `"session"` string on every envelope
+so the group stays the host's across reconnects; without one the group belongs to the connection and
+ends when it closes:
+
+```json
+{"type": "begin_undo_group", "params": {"name": "Agent turn: build the chair"}, "session": "host-7f3a"}
+{"type": "end_undo_group", "params": {}, "session": "host-7f3a"}
+```
+
+Groups do not nest. While one is open, `undo` and `redo` are refused, and edits the user makes in
+Rhino or another client makes join the group. The plugin ends a group by itself after
+`idle_timeout_seconds` (default 120) without a command from the client that began it, when a client
+without a session disconnects, or when the document is closed or another document becomes active;
+the owner's next change then carries an `_undo_group` block saying so. `end_undo_group` with
+`force: true` ends a group whose client is gone.
+
+</details>
 
 ## Example prompts
 
@@ -218,18 +334,23 @@ pattern with cylinders that have different heights."_
 | `loft` / `extrude_curve` / `sweep1` / `offset_curve` / `pipe`                                                 | Advanced surface and solid modeling                    |
 | `project_curve` / `intersect_curves` / `split_curve`                                                          | Curve operations                                       |
 | `analyze_objects`                                                                                             | Measure length, area, volume, bounding boxes, and more |
-| `select_objects`                                                                                              | Select by filters (name, color, category; AND / OR)    |
-| `get_objects` / `get_object_info` / `get_selected_objects_info`                                               | Query objects                                          |
+| `select_objects`                                                                                              | Select by ids, layer, type, hidden, locked, name, color, custom attributes; AND / OR |
+| `get_objects`                                                                                                 | List by ids, layer, type, bbox or selection; hidden and locked switches; paged |
+| `get_object_info` / `get_selected_objects_info`                                                               | Query objects                                          |
 | `get_object_attributes` / `update_object_attributes`                                                          | Read and write object attributes                       |
 | `create_layer` / `delete_layer` / `get_or_set_current_layer`                                                  | Layer management                                       |
+| `get_context`                                                                                                 | Bounded snapshot: units, layer, selection, camera      |
 | `get_document_summary`                                                                                        | Overview of the current document                       |
-| `capture_viewport`                                                                                            | Screenshot the viewport for visual feedback            |
+| `capture_viewport`                                                                                            | Image + metadata; display mode, camera, framing, JPEG |
+| `set_camera`                                                                                                  | Set camera location, target, up, lens, projection      |
+| `zoom_to`                                                                                                     | Frame all, the selection, object ids or a layer        |
 | `run_command`                                                                                                 | Run any native Rhino command                           |
 | `execute_rhinoscript_python_code`                                                                             | Execute RhinoScript-Python                             |
 | `execute_rhinocommon_csharp_code`                                                                             | Execute RhinoCommon C#                                 |
 | `search_rhinoscript_functions` / `get_rhinoscript_docs` / `list_rhinoscript_modules` / `get_module_functions` | RhinoScript API docs lookup                            |
 | `get_commands`                                                                                                | List available commands                                |
 | `undo` / `redo`                                                                                               | Undo and redo                                          |
+| `begin_undo_group` / `end_undo_group`                                                                         | Make several edits one undo step                       |
 
 </details>
 
@@ -260,7 +381,7 @@ pattern with cylinders that have different heights."_
 AI client ──MCP (stdio)──► rhinomcp (Python) ──TCP 127.0.0.1:1999──► Rhino plugin ──► Rhino + Grasshopper
 ```
 
-1. `server/`: a Python [FastMCP](https://modelcontextprotocol.io) server that exposes each tool and forwards it to Rhino.
+1. `server/`: a Python [MCP](https://modelcontextprotocol.io) server (official Python SDK 2.x) that exposes each tool and forwards it to Rhino.
 2. `plugin/`: a RhinoCommon C# plugin that runs a TCP listener inside Rhino and executes commands on the main thread. Start and stop it with the `mcpstart` / `mcpstop` Rhino commands.
 3. `contracts/`: JSON Schema definitions that keep the wire protocol between the two tiers in sync.
 
@@ -274,13 +395,15 @@ The Python server and the Rhino plugin talk over an unauthenticated TCP loopback
 fine for local agent use. Do not expose it beyond the loopback interface without adding
 authentication.
 
+See [SECURITY.md](SECURITY.md) for the full threat model and how to report a vulnerability.
+
 <details>
 <summary>Operator switches (environment variables)</summary>
 
 | Variable                       | Default     | Effect                                                                        |
 | ------------------------------ | ----------- | ----------------------------------------------------------------------------- |
 | `RHINO_MCP_HOST`               | `127.0.0.1` | Connect target. Refuses non-loopback hosts unless `RHINO_MCP_ALLOW_REMOTE=1`. |
-| `RHINO_MCP_PORT`               | `1999`      | TCP port.                                                                     |
+| `RHINO_MCP_PORT`               | `1999`      | TCP port. Also read by `mcpstart` in Rhino.                                   |
 | `RHINO_MCP_ENABLE_RUN_COMMAND` | `1`         | Set `0` to disable the `run_command` tool.                                    |
 | `RHINO_MCP_ENABLE_RHINOSCRIPT` | `1`         | Set `0` to disable RhinoScript-Python execution.                              |
 | `RHINO_MCP_ENABLE_CSHARP`      | `1`         | Set `0` to disable RhinoCommon C# execution.                                  |
@@ -312,8 +435,14 @@ dotnet restore plugin/rhinomcp.sln
 dotnet build plugin/rhinomcp.sln --configuration Release
 ```
 
-To publish the plugin: build in Release, copy `manifest.yml` into `bin/Release`, then run
-`yak build` and `yak push rhinomcp_xxxx.yak`.
+To try a plugin you built yourself, first uninstall the RhinoMCP package in Package Manager, then
+drag `plugin/bin/Release/net8.0/rhinomcp.rhp` into a Rhino window, or install it
+from the Plug-ins page in Rhino's options. Restart Rhino and run `mcpstart`.
+
+Publishing is only for the package owner: build in Release, copy `manifest.yml` into
+`bin/Release`, then run `yak build` and `yak push rhinomcp_xxxx.yak`. On a fork, `yak push` fails
+with 403 because the `rhinomcp` package name belongs to its owner; you don't need it to build or
+use the plugin.
 
 </details>
 
@@ -329,3 +458,12 @@ This is a third-party integration and is not made by McNeel. Built by
 ## Star history
 
 [![Star History Chart](https://api.star-history.com/svg?repos=jingcheng-chen/rhinomcp&type=Date)](https://www.star-history.com/#jingcheng-chen/rhinomcp&Date)
+
+### Modeling guidance distributed with the server
+
+The Python package includes reusable guidance for transforms, planar regions,
+organization, verification and recovery. Use `get_modeling_guidance("overview")`,
+the `asset_general_strategy` MCP prompt, or the `rhinomcp://guidance/{topic}` resource.
+Essential tool semantics stay in tool descriptions. No local experiment folder or
+separate skill is needed. See [packaged guidance](server/README.md#bundled-modeling-guidance)
+for available topics and release details.

@@ -2,14 +2,22 @@
 
 from typing import Any, Dict
 
-from mcp.server.fastmcp import Context
+from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
 from rhinomcp.server import mcp
 from rhinomcp.tools._grasshopper_common import send_grasshopper_command
 
 
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+@mcp.tool(
+    title="Get Grasshopper graph",
+    annotations=ToolAnnotations(
+        title="Get Grasshopper graph",
+        read_only_hint=True,
+        destructive_hint=False,
+        open_world_hint=False,
+    ),
+)
 def gh_get_graph(
     ctx: Context,
     graph_id: str,
@@ -27,7 +35,15 @@ def gh_get_graph(
     )
 
 
-@mcp.tool(annotations=ToolAnnotations(destructiveHint=True))
+@mcp.tool(
+    title="Clear Grasshopper graph",
+    annotations=ToolAnnotations(
+        title="Clear Grasshopper graph",
+        read_only_hint=False,
+        destructive_hint=True,
+        open_world_hint=False,
+    ),
+)
 def gh_clear_graph(
     ctx: Context,
     graph_id: str,

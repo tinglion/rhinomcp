@@ -214,6 +214,75 @@ class TestCreateObjectsTool:
         assert call_args[0][0] == "create_objects"
         assert "2" in result
 
+    @patch('rhinomcp.tools.create_objects.get_rhino_connection')
+    def test_items_sharing_a_name_are_all_sent(self, mock_get_conn):
+        """Issue #84: three posts named alike must not collapse to one."""
+        from rhinomcp.tools.create_objects import create_objects
+
+        mock_conn = MagicMock()
+        mock_conn.send_command.return_value = {
+            "success_count": 3, "failure_count": 0, "total": 3, "errors": [],
+        }
+        mock_get_conn.return_value = mock_conn
+        post = {"type": "BOX", "name": "Post", "params": {"width": 1, "length": 1, "height": 1}}
+
+        create_objects(ctx=None, objects=[post, post, post])
+
+        sent = mock_conn.send_command.call_args[0][1]
+        assert list(sent) == ["object_0", "object_1", "object_2"]
+        assert all(item["name"] == "Post" for item in sent.values())
+
+    @patch('rhinomcp.tools.create_objects.get_rhino_connection')
+    def test_errors_name_the_item_and_its_position(self, mock_get_conn):
+        from rhinomcp.tools.create_objects import create_objects
+
+        mock_conn = MagicMock()
+        mock_conn.send_command.return_value = {
+            "success_count": 1, "failure_count": 1, "total": 2,
+            "errors": [{"name": "object_1", "error": "Invalid object type"}],
+        }
+        mock_get_conn.return_value = mock_conn
+
+        result = create_objects(ctx=None, objects=[
+            {"type": "BOX", "name": "Post", "params": {}},
+            {"type": "NOPE", "name": "Post", "params": {}},
+        ])
+
+        assert "item 1 'Post': Invalid object type" in result
+
+
+class TestDeleteAllTool:
+    """delete_object(all=True) reports what Rhino left in place (issue #89)."""
+
+    @patch('rhinomcp.tools.delete_object.get_rhino_connection')
+    def test_skipped_locked_objects_are_reported(self, mock_get_conn):
+        from rhinomcp.tools.delete_object import delete_object
+
+        mock_conn = MagicMock()
+        mock_conn.send_command.return_value = {
+            "deleted": True, "count": 8, "scope": "all", "skipped_count": 2,
+        }
+        mock_get_conn.return_value = mock_conn
+
+        result = delete_object(ctx=None, all=True)
+
+        assert result["count"] == 8
+        assert result["skipped_count"] == 2
+        assert "2 locked object(s)" in result["message"]
+
+    @patch('rhinomcp.tools.delete_object.get_rhino_connection')
+    def test_a_clean_delete_has_no_skipped_count(self, mock_get_conn):
+        from rhinomcp.tools.delete_object import delete_object
+
+        mock_conn = MagicMock()
+        mock_conn.send_command.return_value = {"deleted": True, "count": 3, "scope": "all"}
+        mock_get_conn.return_value = mock_conn
+
+        result = delete_object(ctx=None, all=True)
+
+        assert "skipped_count" not in result
+        assert result["message"] == "Deleted all objects (3)."
+
 
 class TestModifyObjectTool:
     """Tests for modify_object tool."""
@@ -1110,6 +1179,77 @@ class TestUndoRedoTools:
         assert "Redid 1" in result
 
 
+class TestUndoGroupTools:
+    """begin_undo_group and end_undo_group pass their arguments through."""
+
+    BEGUN = {
+        "name": "Build chair frame",
+        "undo_description": "MCP: Build chair frame",
+        "document_name": None,
+        "idle_timeout_seconds": 120,
+        "message": "Undo group 'Build chair frame' is open.",
+    }
+
+    @patch('rhinomcp.tools.undo_group.get_rhino_connection')
+    def test_begin_leaves_the_default_timeout_to_the_plugin(self, mock_get_conn):
+        from rhinomcp.tools.undo_group import begin_undo_group
+
+        mock_conn = MagicMock()
+        mock_conn.send_command.return_value = self.BEGUN
+        mock_get_conn.return_value = mock_conn
+
+        result = begin_undo_group(ctx=None, name="Build chair frame")
+
+        mock_conn.send_command.assert_called_once_with(
+            "begin_undo_group", {"name": "Build chair frame"}
+        )
+        assert result == self.BEGUN
+
+    @patch('rhinomcp.tools.undo_group.get_rhino_connection')
+    def test_begin_sends_an_explicit_timeout(self, mock_get_conn):
+        from rhinomcp.tools.undo_group import begin_undo_group
+
+        mock_conn = MagicMock()
+        mock_conn.send_command.return_value = {**self.BEGUN, "idle_timeout_seconds": 600}
+        mock_get_conn.return_value = mock_conn
+
+        begin_undo_group(ctx=None, name="Turn", idle_timeout_seconds=600)
+
+        mock_conn.send_command.assert_called_once_with(
+            "begin_undo_group", {"name": "Turn", "idle_timeout_seconds": 600}
+        )
+
+    @patch('rhinomcp.tools.undo_group.get_rhino_connection')
+    def test_end_sends_no_parameters(self, mock_get_conn):
+        from rhinomcp.tools.undo_group import end_undo_group
+
+        ended = {
+            "ended": True,
+            "name": "Turn",
+            "end_reason": "requested",
+            "command_count": 3,
+            "duration_seconds": 12.5,
+            "message": "Undo group 'Turn' ended.",
+        }
+        mock_conn = MagicMock()
+        mock_conn.send_command.return_value = ended
+        mock_get_conn.return_value = mock_conn
+
+        assert end_undo_group(ctx=None) == ended
+        mock_conn.send_command.assert_called_once_with("end_undo_group", {})
+
+    @patch('rhinomcp.tools.undo_group.get_rhino_connection')
+    def test_end_passes_force_only_when_set(self, mock_get_conn):
+        from rhinomcp.tools.undo_group import end_undo_group
+
+        mock_conn = MagicMock()
+        mock_conn.send_command.return_value = {"ended": False, "message": "No undo group is open."}
+        mock_get_conn.return_value = mock_conn
+
+        end_undo_group(ctx=None, force=True)
+        mock_conn.send_command.assert_called_once_with("end_undo_group", {"force": True})
+
+
 class TestExecuteRhinoscriptTool:
     """Tests for execute_rhinoscript_python_code tool."""
 
@@ -1574,9 +1714,8 @@ class TestRunCommandTool:
 
         mock_get_conn.side_effect = Exception("Connection refused")
 
-        result = run_command(ctx=None, command="_Box")
-        assert "Error running Rhino command" in result
-        assert "Connection refused" in result
+        with pytest.raises(Exception, match="Connection refused"):
+            run_command(ctx=None, command="_Box")
 
     @patch('rhinomcp.tools.run_command.get_rhino_connection')
     def test_run_command_failure_is_flagged(self, mock_get_conn):
@@ -2252,7 +2391,7 @@ class TestToolAnnotations:
             "tools/grasshopper_parameters.py",
         ]:
             src = self._module_source(rel)
-            assert "readOnlyHint=True" in src, f"{rel} missing readOnlyHint annotation"
+            assert "read_only_hint=True" in src, f"{rel} missing read_only_hint annotation"
 
     def test_destructive_tools_marked(self):
         for rel in [
@@ -2265,7 +2404,7 @@ class TestToolAnnotations:
             "tools/grasshopper_graph.py",
         ]:
             src = self._module_source(rel)
-            assert "destructiveHint=True" in src, f"{rel} missing destructiveHint annotation"
+            assert "destructive_hint=True" in src, f"{rel} missing destructive_hint annotation"
 
 
 class TestPackageApi:

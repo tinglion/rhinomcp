@@ -18,15 +18,111 @@ Or in tests:
 import json
 import socket
 import threading
+import time
 import uuid
 from typing import Dict, Any, Optional
+
+
+class MockRhinoError(Exception):
+    """A handler failure answered with a code and guidance, like the plugin's
+    McpException. Plain exceptions stay uncoded, like every other plugin error."""
+
+    def __init__(self, code: str, message: str, guidance: Optional[str] = None):
+        super().__init__(message)
+        self.code = code
+        self.guidance = guidance
+
+
+
+def _json_depth(value) -> int:
+    """Container nesting depth, counted like Newtonsoft's MaxDepth: a flat
+    object is 1."""
+    if isinstance(value, dict):
+        return 1 + max((_json_depth(v) for v in value.values()), default=0)
+    if isinstance(value, list):
+        return 1 + max((_json_depth(v) for v in value), default=0)
+    return 0
+
+
+class _LegacyMessageScanner:
+    """Mirrors LegacyMessageScanner in RhinoMCPServer.cs: finds where each bare
+    JSON object ends by balancing braces and brackets outside strings,
+    resuming where the last scan stopped."""
+
+    def __init__(self, max_size: int):
+        self.max_size = max_size
+        self._reset()
+
+    def _reset(self):
+        self.position = 0
+        self.depth = 0
+        self.started = False
+        self.in_string = False
+        self.escaped = False
+
+    def _consume(self, pending: bytearray, count: int):
+        del pending[:count]
+        self._reset()
+
+    def scan(self, pending: bytearray):
+        """Return ("complete", bytes), ("incomplete", None) or ("fatal", message)."""
+        while self.position < len(pending):
+            b = pending[self.position]
+            if not self.started:
+                if b in b" \t\r\n":
+                    self.position += 1
+                    continue
+                if b != ord("{"):
+                    self._consume(pending, len(pending))
+                    return "fatal", (
+                        "Invalid message: each command must be a JSON object "
+                        "starting with '{'"
+                    )
+                self.started = True
+                self.depth = 1
+            elif self.in_string:
+                if self.escaped:
+                    self.escaped = False
+                elif b == ord("\\"):
+                    self.escaped = True
+                elif b == ord('"'):
+                    self.in_string = False
+            elif b == ord('"'):
+                self.in_string = True
+            elif b in b"{[":
+                self.depth += 1
+            elif b in b"}]":
+                self.depth -= 1
+                if self.depth == 0:
+                    length = self.position + 1
+                    payload = bytes(pending[:length])
+                    self._consume(pending, length)
+                    return "complete", payload
+            self.position += 1
+        if len(pending) > self.max_size:
+            self._consume(pending, len(pending))
+            return "fatal", (
+                f"Message exceeds {self.max_size} bytes without a complete "
+                "JSON object"
+            )
+        return "incomplete", None
 
 
 class MockRhinoServer:
     """A mock Rhino server for testing MCP commands."""
 
+    # Same sentences the plugin attaches (plugin/McpException.cs).
+    OBJECT_NOT_FOUND_GUIDANCE = (
+        "Call get_objects or get_selected_objects_info to find a valid object "
+        "id or name."
+    )
+    LAYER_NOT_FOUND_GUIDANCE = (
+        "Call get_document_summary to list existing layers, or create_layer to "
+        "make it first."
+    )
+
     def __init__(self, host: str = "127.0.0.1", port: int = 1999,
-                 legacy_plugin: bool = False):
+                 legacy_plugin: bool = False, plugin_version: str = "0.5.0"):
         self.host = host
         self.port = port
         self.server_socket: Optional[socket.socket] = None
@@ -36,9 +132,17 @@ class MockRhinoServer:
         # supports_dry_run, and it drops the flag it doesn't know about instead of
         # previewing, so the boolean handlers mutate the document for real.
         self.legacy_plugin = legacy_plugin
+        # The version describe_capabilities reports. Commands added after it
+        # (COMMANDS_ADDED) are left out of the handler table, the way an older
+        # plugin simply does not have them.
+        self.plugin_version = plugin_version
         self._handler_table: Optional[Dict[str, Any]] = None
         # Command types received, in order, so a test can assert what was sent.
         self.received_commands: list = []
+        # The params each command type last arrived with, for pass-through tests.
+        self.received_params: Dict[str, Dict[str, Any]] = {}
+        # Seconds to wait before answering, so a test can provoke a client timeout.
+        self.response_delay = 0.0
 
         # Mock document state
         self.objects: Dict[str, Dict[str, Any]] = {}
@@ -53,8 +157,28 @@ class MockRhinoServer:
             }
         }
         self.current_layer = "Default"
+        # Ids in selection order, replaced by each select_objects like the
+        # plugin's UnselectAll + Select.
+        self.selected_ids: list = []
+        # View state, which set_camera and zoom_to change. Like the plugin's
+        # views, it is not part of the document and never enters the undo stack.
+        self.viewports: Dict[str, Dict[str, Any]] = {
+            "Perspective": self._viewport("perspective", [100.0, -100.0, 100.0], [0.0, 0.0, 1.0]),
+            "Top": self._viewport("parallel", [0.0, 0.0, 100.0], [0.0, 1.0, 0.0]),
+            "Front": self._viewport("parallel", [0.0, -100.0, 0.0], [0.0, 0.0, 1.0]),
+            "Right": self._viewport("parallel", [100.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+        }
+        self.active_viewport = "Perspective"
         self.undo_stack: list = []
         self.redo_stack: list = []
+        # The open undo group, like the plugin's: one undo record collecting
+        # every change until end_undo_group, owned by the connection that began
+        # it. Its actions become one undo_stack entry when it ends.
+        self.undo_group: Optional[Dict[str, Any]] = None
+        # The previous group, when it ended without end_undo_group.
+        self.undo_group_ended_unasked: Optional[Dict[str, Any]] = None
+        # The socket whose command is being processed, per handler thread.
+        self._client = threading.local()
 
     def start(self):
         """Start the mock server in a background thread."""
@@ -102,11 +226,13 @@ class MockRhinoServer:
     # unframed behavior for the whole connection.
     FRAME_HEADER_SIZE = 4
     MAX_FRAME_SIZE = 64 * 1024 * 1024
+    MAX_JSON_DEPTH = 64
     _LEGACY_FIRST_BYTES = b"{ \t\r\n"
 
     def _handle_client(self, client_socket: socket.socket):
         """Handle a client connection, sniffing framed vs legacy protocol."""
         pending = bytearray()
+        scanner = _LegacyMessageScanner(self.MAX_FRAME_SIZE)
         framed: Optional[bool] = None
         try:
             while self.running:
@@ -142,18 +268,25 @@ class MockRhinoServer:
                         del pending[: self.FRAME_HEADER_SIZE + frame_length]
                         self._respond(client_socket, payload, framed=True)
                 else:
-                    # Legacy: try the whole accumulation, wait for more on
-                    # incomplete JSON.
-                    try:
-                        json.loads(pending.decode("utf-8"))
-                    except (json.JSONDecodeError, UnicodeDecodeError):
-                        continue
-                    payload = bytes(pending)
-                    pending.clear()
-                    self._respond(client_socket, payload, framed=False)
+                    # Legacy: bare JSON objects. The scanner finds where each
+                    # one ends; a complete-but-invalid object gets an error and
+                    # the connection goes on, a lost boundary drops it.
+                    while True:
+                        state, payload = scanner.scan(pending)
+                        if state == "complete":
+                            self._respond(client_socket, payload, framed=False)
+                            continue
+                        break
+                    if state == "fatal":
+                        self._send_error(client_socket, payload, framed=False)
+                        break
         except Exception as e:
             print(f"Client handler error: {e}")
         finally:
+            # Like the plugin, a group a connection owns must not outlive it. A
+            # group owned by a session token survives: its client reconnects.
+            if self.undo_group and self.undo_group["owner"] == ("socket", client_socket):
+                self._close_undo_group("client_disconnected")
             client_socket.close()
 
     def _respond(self, client_socket: socket.socket, payload: bytes, framed: bool):
@@ -161,10 +294,26 @@ class MockRhinoServer:
         connection's protocol."""
         try:
             command = json.loads(payload.decode("utf-8"))
+            self._client.socket = client_socket
+            session = command.get("session")
+            self._client.session = session if isinstance(session, str) and session else None
+            if not isinstance(command, dict):
+                raise ValueError("a command must be a JSON object")
+            if _json_depth(command) > self.MAX_JSON_DEPTH:
+                raise ValueError(
+                    f"nesting exceeds the maximum depth of {self.MAX_JSON_DEPTH}"
+                )
             response = self._process_command(command)
-        except json.JSONDecodeError as e:
+            if self.response_delay:
+                time.sleep(self.response_delay)
+        except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as e:
             response = {"status": "error", "message": f"Invalid JSON: {e}"}
+        self._write(client_socket, response, framed)
 
+    def _send_error(self, client_socket: socket.socket, message: str, framed: bool):
+        self._write(client_socket, {"status": "error", "message": message}, framed)
+
+    def _write(self, client_socket: socket.socket, response: dict, framed: bool):
         body = json.dumps(response).encode("utf-8")
         if framed:
             client_socket.sendall(
@@ -183,13 +332,29 @@ class MockRhinoServer:
         "offset_curve", "pipe", "run_command",
         "execute_rhinoscript_python_code", "execute_rhinocommon_csharp_code",
         "undo", "redo", "create_layer", "delete_layer",
+        "begin_undo_group", "end_undo_group",
     }
+
+    # Mutating commands that handle undo records themselves, mirroring the
+    # plugin's [McpCommand(..., ManagesUndo = true)]: no undo-group count, no
+    # _undo_group notice.
+    _MANAGES_UNDO = {"undo", "redo", "begin_undo_group", "end_undo_group"}
 
     # Commands whose handler honors a params-level dry_run preview, mirroring the
     # plugin's [McpCommand(..., SupportsDryRun = true)]. dry_run on anything else
     # is rejected; a dry_run on one of these previews and carries no delta/health.
     SUPPORTS_DRY_RUN = {
         "boolean_union", "boolean_difference", "boolean_intersection",
+    }
+
+    # Commands newer than the oldest plugin a test may impersonate, with the
+    # plugin version that introduced them.
+    COMMANDS_ADDED = {
+        "get_context": (0, 5, 0),
+        "set_camera": (0, 5, 0),
+        "zoom_to": (0, 5, 0),
+        "begin_undo_group": (0, 5, 2),
+        "end_undo_group": (0, 5, 2),
     }
 
     def _handlers(self) -> Dict[str, Any]:
@@ -200,6 +365,9 @@ class MockRhinoServer:
 
         self._handler_table = {
             "get_document_summary": self._get_document_summary,
+            "get_context": self._get_context,
+            "set_camera": self._set_camera,
+            "zoom_to": self._zoom_to,
             "get_objects": self._get_objects,
             "create_object": self._create_object,
             "create_objects": self._create_objects,
@@ -218,6 +386,8 @@ class MockRhinoServer:
             "get_or_set_current_layer": self._get_or_set_current_layer,
             "undo": self._undo,
             "redo": self._redo,
+            "begin_undo_group": self._begin_undo_group,
+            "end_undo_group": self._end_undo_group,
             "boolean_union": self._boolean_union,
             "boolean_difference": self._boolean_difference,
             "boolean_intersection": self._boolean_intersection,
@@ -233,6 +403,10 @@ class MockRhinoServer:
             "offset_curve": self._offset_curve,
             "pipe": self._pipe,
         }
+        version = tuple(int(p) for p in self.plugin_version.split("-")[0].split("."))
+        for name, added in self.COMMANDS_ADDED.items():
+            if version < added:
+                del self._handler_table[name]
         return self._handler_table
 
     def _process_command(self, command: Dict[str, Any]) -> Dict[str, Any]:
@@ -240,10 +414,19 @@ class MockRhinoServer:
         cmd_type = command.get("type", "")
         params = command.get("params", {})
         self.received_commands.append(cmd_type)
+        self.received_params[cmd_type] = params
 
         handler = self._handlers().get(cmd_type)
         if not handler:
             return {"status": "error", "message": f"Unknown command: {cmd_type}"}
+
+        # The plugin's idle timer, checked lazily: only the owner's commands keep
+        # a group alive.
+        group = self.undo_group
+        if group and time.monotonic() - group["last_command_at"] >= group["idle_timeout"]:
+            self._close_undo_group("idle_timeout")
+        elif group and group["owner"] == self._caller():
+            group["last_command_at"] = time.monotonic()
 
         if self.legacy_plugin:
             # An old plugin has no notion of dry_run, so it drops the unknown
@@ -269,6 +452,8 @@ class MockRhinoServer:
                 cmd_type in self._MUTATING_COMMANDS
             ) and not is_preview
             before = set(self.objects.keys()) if (track_delta or track_health) else None
+            if self.undo_group and cmd_type in self._MUTATING_COMMANDS - self._MANAGES_UNDO:
+                self.undo_group["command_count"] += 1
             result = handler(params)
             if isinstance(result, dict) and (track_delta or track_health):
                 after = set(self.objects.keys())
@@ -276,7 +461,25 @@ class MockRhinoServer:
                     result["_delta"] = self._build_delta(before, after)
                 if track_health:
                     result["_health"] = self._build_health(before, after)
+            last = self.undo_group_ended_unasked
+            if (
+                isinstance(result, dict)
+                and cmd_type in self._MUTATING_COMMANDS - self._MANAGES_UNDO
+                and last
+                and not last["told"]
+                and last["owner"] == self._caller()
+            ):
+                last["told"] = True
+                result["_undo_group"] = {
+                    **last["summary"],
+                    "message": f"Undo group '{last['summary']['name']}' ended.",
+                }
             return {"status": "success", "result": result}
+        except MockRhinoError as e:
+            response = {"status": "error", "message": str(e), "code": e.code}
+            if e.guidance:
+                response["guidance"] = e.guidance
+            return response
         except Exception as e:
             return {"status": "error", "message": str(e)}
 
@@ -334,6 +537,7 @@ class MockRhinoServer:
             "object_count": len(self.objects),
             "objects_by_type": type_counts,
             "objects_by_layer": layer_counts,
+            "objects_by_layer_path": dict(layer_counts),
             "model_bounding_box": [[0, 0, 0], [100, 100, 100]] if self.objects else None,
             "layer_count": len(self.layers),
             "layer_hierarchy": [
@@ -343,6 +547,174 @@ class MockRhinoServer:
             ]
         }
 
+    @staticmethod
+    def _viewport(projection: str, location: list, up: list) -> Dict[str, Any]:
+        return {
+            "projection": projection,
+            "display_mode": "Shaded" if projection == "perspective" else "Wireframe",
+            "camera_location": location,
+            "camera_target": [0.0, 0.0, 0.0],
+            "camera_up": up,
+            "lens_length": 50.0,
+        }
+
+    VIEWPORT_NOT_FOUND_GUIDANCE = (
+        "Omit viewport to use the active one, or pass a viewport name such as "
+        "Perspective, Top, Front or Right."
+    )
+    SET_CAMERA_FIELDS = ("location", "target", "up", "lens_length", "projection")
+
+    def _find_viewport(self, params: Dict) -> str:
+        """Viewport name from params, default active, matched case-insensitively
+        like the plugin's ResolveViewport."""
+        wanted = params.get("viewport")
+        if not wanted:
+            return self.active_viewport
+        for name in self.viewports:
+            if name.lower() == wanted.lower():
+                return name
+        raise MockRhinoError(
+            "not_found", f"Viewport '{wanted}' not found", self.VIEWPORT_NOT_FOUND_GUIDANCE
+        )
+
+    def _viewport_state(self, name: str) -> Dict[str, Any]:
+        """The viewport state the plugin's shared ViewportState helper reports."""
+        view = self.viewports[name]
+        return {
+            "viewport_name": name,
+            "projection": view["projection"],
+            "display_mode": view["display_mode"],
+            "camera_location": list(view["camera_location"]),
+            "camera_target": list(view["camera_target"]),
+            "camera_up": list(view["camera_up"]),
+            "lens_length": view["lens_length"],
+        }
+
+    def _set_camera(self, params: Dict) -> Dict:
+        """Change the named or active viewport's camera fields that are given."""
+        if not any(params.get(field) is not None for field in self.SET_CAMERA_FIELDS):
+            raise MockRhinoError(
+                "invalid_argument",
+                "set_camera needs at least one of location, target, up, lens_length "
+                "or projection",
+                "Pass the camera fields to change; to frame objects use zoom_to instead.",
+            )
+        name = self._find_viewport(params)
+        view = self.viewports[name]
+        for field, key in (("location", "camera_location"), ("target", "camera_target"),
+                           ("up", "camera_up"), ("lens_length", "lens_length"),
+                           ("projection", "projection")):
+            if params.get(field) is not None:
+                view[key] = params[field]
+        return self._viewport_state(name)
+
+    def _zoom_targets(self, params: Dict) -> list:
+        """The objects a zoom_to target covers, with ZoomTo.cs's refusals."""
+        target = params.get("target")
+        for kind in ("object_ids", "layer"):
+            if target == kind and not params.get(kind):
+                raise MockRhinoError(
+                    "invalid_argument",
+                    f"target '{kind}' needs {kind}",
+                    f"Pass {kind}, or use target 'all' or 'selection'.",
+                )
+        if target == "all":
+            return [o for o in self.objects.values() if o.get("visible", True)]
+        if target == "selection":
+            selected = [self.objects[i] for i in self.selected_ids if i in self.objects]
+            if not selected:
+                raise MockRhinoError(
+                    "invalid_argument",
+                    "Nothing is selected to zoom to",
+                    "Select objects first with select_objects, or use target 'all', "
+                    "'object_ids' or 'layer'.",
+                )
+            return selected
+        if target == "object_ids":
+            for obj_id in params["object_ids"]:
+                if obj_id not in self.objects:
+                    raise MockRhinoError(
+                        "not_found", f"Object not found: {obj_id}",
+                        self.OBJECT_NOT_FOUND_GUIDANCE,
+                    )
+            return [self.objects[i] for i in params["object_ids"]]
+        if target == "layer":
+            layer = params["layer"]
+            if layer not in self.layers:
+                raise MockRhinoError(
+                    "not_found", f"Layer '{layer}' not found", self.LAYER_NOT_FOUND_GUIDANCE
+                )
+            return [o for o in self.objects.values() if o.get("layer") == layer]
+        raise MockRhinoError(
+            "invalid_argument",
+            f"Unknown zoom target '{target}'",
+            "Pass target 'all', 'selection', 'object_ids' or 'layer'.",
+        )
+
+    def _zoom_to(self, params: Dict) -> Dict:
+        """Frame the named or active viewport on the target's bounding box: the
+        camera target moves to the box centre and the view direction is kept."""
+        covered = self._zoom_targets(params)
+        name = self._find_viewport(params)
+        if not covered:
+            raise MockRhinoError(
+                "invalid_argument",
+                "Nothing to zoom to: the target covers no visible objects",
+                "Create or show objects first, or pick another target.",
+            )
+        boxes = [o["bounding_box"] for o in covered]
+        lo = [min(b[0][axis] for b in boxes) for axis in range(3)]
+        hi = [max(b[1][axis] for b in boxes) for axis in range(3)]
+        centre = [(lo[axis] + hi[axis]) / 2 for axis in range(3)]
+
+        view = self.viewports[name]
+        offset = [view["camera_location"][a] - view["camera_target"][a] for a in range(3)]
+        view["camera_target"] = centre
+        view["camera_location"] = [centre[a] + offset[a] for a in range(3)]
+        return {
+            **self._viewport_state(name),
+            "bounding_box": {"min": lo, "max": hi},
+            "object_count": len(covered),
+        }
+
+    def _scene_bounding_box(self) -> Optional[Dict]:
+        """Union of every object's box as {min, max}, None for an empty document."""
+        if not self.objects:
+            return None
+        boxes = [o["bounding_box"] for o in self.objects.values()]
+        return {
+            "min": [min(b[0][axis] for b in boxes) for axis in range(3)],
+            "max": [max(b[1][axis] for b in boxes) for axis in range(3)],
+        }
+
+    def _get_context(self, params: Dict) -> Dict:
+        """Bounded grounding snapshot, mirroring GetContext.cs: top 8 types by
+        count, first 20 selected ids, no hierarchy or per-layer counts."""
+        type_counts: Dict[str, int] = {}
+        for obj in self.objects.values():
+            obj_type = obj.get("type", "UNKNOWN")
+            type_counts[obj_type] = type_counts.get(obj_type, 0) + 1
+        top_types = sorted(type_counts.items(), key=lambda kv: kv[1], reverse=True)[:8]
+
+        selected = [i for i in self.selected_ids if i in self.objects]
+        bbox = self._scene_bounding_box()
+        return {
+            "document_name": "mock.3dm",
+            "document_path": "/mock/mock.3dm",
+            "units": "Millimeters",
+            "absolute_tolerance": 0.001,
+            "angle_tolerance": 1.0,
+            "current_layer": self.current_layer,
+            "layer_count": len(self.layers),
+            "object_count": len(self.objects),
+            "objects_by_type": dict(top_types),
+            "selection_count": len(selected),
+            "selected_ids": selected[:20],
+            "viewport": {"name": self.active_viewport, **self._viewport_state(self.active_viewport)},
+            "scene_bounding_box": bbox,
+            "grasshopper_definition_count": 0,
+        }
+
     def _get_objects(self, params: Dict) -> Dict:
         """Return objects with filtering and pagination."""
         offset = params.get("offset", 0)
@@ -350,8 +722,23 @@ class MockRhinoServer:
         layer_filter = params.get("layer_filter")
         type_filter = params.get("type_filter")
 
-        # Filter objects
+        ids = params.get("ids")
+        selected_only = params.get("selected_only", False)
+        include_hidden = params.get("include_hidden", False)
+        include_locked = params.get("include_locked", True)
+        # Filter objects. Like the plugin's default enumerator, locked objects
+        # are listed and hidden ones are not unless asked for.
         filtered = list(self.objects.values())
+        if not include_hidden:
+            filtered = [o for o in filtered if o.get("visible", True)]
+        if not include_locked:
+            filtered = [o for o in filtered if not o.get("locked", False)]
+        if selected_only:
+            selected = set(self.selected_ids)
+            filtered = [o for o in filtered if o["id"] in selected]
+        if ids is not None:
+            wanted = {i.lower() for i in ids}
+            filtered = [o for o in filtered if o["id"].lower() in wanted]
         if layer_filter:
             filtered = [o for o in filtered if o.get("layer") == layer_filter]
         if type_filter:
@@ -367,6 +754,14 @@ class MockRhinoServer:
             "limit": limit,
             "has_more": offset + len(paged) < total
         }
+
+    def _require_layer(self, name: str):
+        """not_found with the plugin's guidance unless the layer exists. Mock
+        layers are flat, so a name is also its full path."""
+        if name.lower() not in {n.lower() for n in self.layers}:
+            raise MockRhinoError(
+                "not_found", f"Layer '{name}' not found", self.LAYER_NOT_FOUND_GUIDANCE
+            )
 
     def _create_object(self, params: Dict) -> Dict:
         """Create a mock object."""
@@ -438,7 +833,11 @@ class MockRhinoServer:
                 if obj["name"] == name:
                     return obj
 
-        raise Exception(f"Object not found")
+        raise MockRhinoError(
+            "not_found",
+            f"Object not found: {obj_id or name}",
+            self.OBJECT_NOT_FOUND_GUIDANCE,
+        )
 
     def _object_attributes_payload(self, obj: Dict) -> Dict:
         """Return the compact attribute payload used by the real plugin."""
@@ -769,7 +1168,10 @@ class MockRhinoServer:
         if all_flag and has_selector:
             raise Exception("delete_object: 'all' cannot be combined with 'id' or 'name'.")
         if all_flag:
+            # Like the plugin since issue #89: one undoable step, not a Clear().
             count = len(self.objects)
+            if count:
+                self._push_undo(("delete_all", list(self.objects)))
             self.objects.clear()
             return {"deleted": True, "count": count, "scope": "all"}
         if not has_selector:
@@ -794,39 +1196,84 @@ class MockRhinoServer:
         if filters_type not in ("and", "or"):
             raise Exception(f"Invalid filters_type '{filters_type}': expected 'and' or 'or'.")
 
-        if not filters:
-            return {"count": len(self.objects)}
-
         name_values = filters.get("name")
         color = filters.get("color")
-        custom = {k: v for k, v in filters.items() if k not in ("name", "color")}
+        ids = filters.get("ids")
+        layer = filters.get("layer")
+        types = filters.get("type")
+        if isinstance(types, str):
+            types = [types]
+        hidden = filters.get("hidden")
+        locked = filters.get("locked")
+        # Refused before the selection changes, like the plugin.
+        if layer is not None:
+            self._require_layer(layer)
+        for obj_id in ids or []:
+            if obj_id.lower() not in {i.lower() for i in self.objects}:
+                raise MockRhinoError(
+                    "not_found", f"Object not found: {obj_id}",
+                    self.OBJECT_NOT_FOUND_GUIDANCE,
+                )
+        custom = {
+            k: v for k, v in filters.items()
+            if k not in ("name", "color", "ids", "layer", "type", "hidden", "locked")
+        }
 
         def color_matches(o):
             c = o.get("color", {})
             return [c.get("r"), c.get("g"), c.get("b")] == color
 
-        count = 0
+        # One predicate per present built-in key, like the plugin.
+        checks = []
+        if name_values is not None:
+            checks.append(lambda o: o.get("name") in name_values)
+        if color is not None:
+            checks.append(color_matches)
+        if ids is not None:
+            wanted = {i.lower() for i in ids}
+            checks.append(lambda o: o["id"].lower() in wanted)
+        if layer is not None:
+            checks.append(lambda o: o.get("layer", "").lower() == layer.lower())
+        if types is not None:
+            wanted_types = {t.upper() for t in types}
+            checks.append(lambda o: o.get("type", "").upper() in wanted_types)
+        if hidden is not None:
+            checks.append(lambda o: (not o.get("visible", True)) == hidden)
+        if locked is not None:
+            checks.append(lambda o: bool(o.get("locked", False)) == locked)
+
+        # Candidates, like the plugin's ObjectEnumeratorSettings: normal objects,
+        # plus hidden or locked ones only when the filter asks for them.
+        def candidate(o):
+            if not o.get("visible", True):
+                return hidden is True
+            if o.get("locked", False):
+                return locked is True
+            return True
+
+        matched = []
         for obj in self.objects.values():
-            if filters_type == "and":
+            if not candidate(obj):
+                continue
+            if not filters:
                 ok = True
-                if name_values is not None and obj.get("name") not in name_values:
-                    ok = False
-                if ok and color is not None and not color_matches(obj):
-                    ok = False
+            elif filters_type == "and":
+                ok = all(check(obj) for check in checks)
                 # Custom attribute filtering is not modeled in the mock document.
                 # Treat unknown attrs as not-matching to keep AND strict.
                 if ok and custom:
                     ok = False
             else:
-                ok = False
-                if name_values is not None and obj.get("name") in name_values:
-                    ok = True
-                if not ok and color is not None and color_matches(obj):
-                    ok = True
+                ok = any(check(obj) for check in checks)
                 # custom attrs not modeled — OR ignores them silently
             if ok:
-                count += 1
-        return {"count": count}
+                matched.append(obj)
+        # Rhino cannot select a hidden or locked object; it stays matched only.
+        self.selected_ids = [
+            o["id"] for o in matched
+            if o.get("visible", True) and not o.get("locked", False)
+        ]
+        return {"count": len(self.selected_ids), "matched": len(matched)}
 
     def _create_layer(self, params: Dict) -> Dict:
         """Create a layer."""
@@ -851,9 +1298,28 @@ class MockRhinoServer:
         """Delete a layer."""
         name = params.get("name")
         if name and name in self.layers:
-            layer = self.layers.pop(name)
+            # Like Rhino (and the plugin since issue #86): the current layer and
+            # one that still holds objects are refused, not reported deleted.
+            if name == self.current_layer:
+                raise MockRhinoError(
+                    "invalid_argument",
+                    f"Rhino did not delete layer '{name}': it is the current layer",
+                    "Make another layer current with get_or_set_current_layer, "
+                    "then call delete_layer again.",
+                )
+            held = sum(1 for o in self.objects.values() if o.get("layer") == name)
+            if held:
+                raise MockRhinoError(
+                    "invalid_argument",
+                    f"Rhino did not delete layer '{name}': it still holds {held} object(s)",
+                    "Delete the objects or move them to another layer, then call "
+                    "delete_layer again.",
+                )
+            self.layers.pop(name)
             return {"name": name, "deleted": True}
-        raise Exception(f"Layer '{name}' not found")
+        raise MockRhinoError(
+            "not_found", f"Layer '{name}' not found", self.LAYER_NOT_FOUND_GUIDANCE
+        )
 
     def _get_or_set_current_layer(self, params: Dict) -> Dict:
         """Get or set current layer."""
@@ -861,17 +1327,120 @@ class MockRhinoServer:
             if params["name"] in self.layers:
                 self.current_layer = params["name"]
             else:
-                raise Exception(f"Layer '{params['name']}' not found")
+                raise MockRhinoError(
+                    "not_found",
+                    f"Layer '{params['name']}' not found",
+                    self.LAYER_NOT_FOUND_GUIDANCE,
+                )
 
         return self.layers.get(self.current_layer, {"name": self.current_layer})
 
     def _push_undo(self, action):
-        """Push an action to the undo stack."""
+        """Push an action to the undo stack, or into the open undo group."""
+        if self.undo_group:
+            self.undo_group["actions"].append(action)
+            return
         self.undo_stack.append(action)
         self.redo_stack.clear()
 
+    def _refuse_inside_undo_group(self, command: str):
+        if self.undo_group:
+            raise MockRhinoError(
+                "invalid_argument",
+                f"{command} is not available while undo group "
+                f"'{self.undo_group['name']}' is open",
+                "Correct the last change with modify_object or delete_object "
+                "instead. After end_undo_group, one undo reverts the whole group.",
+            )
+
+    def _begin_undo_group(self, params: Dict) -> Dict:
+        """Open one undo record for every change until end_undo_group."""
+        name = str(params.get("name") or "").strip().splitlines()
+        name = name[0].strip() if name else ""
+        if not name:
+            raise MockRhinoError(
+                "invalid_argument", "begin_undo_group needs a name",
+                "Pass a short name for the change.",
+            )
+        if self.undo_group:
+            raise MockRhinoError(
+                "invalid_argument",
+                f"Undo group '{self.undo_group['name']}' is already open",
+                "Undo groups do not nest: call end_undo_group, then begin the next group.",
+            )
+        idle = params.get("idle_timeout_seconds", 120)
+        if isinstance(idle, bool) or not isinstance(idle, int) or not 1 <= idle <= 3600:
+            raise MockRhinoError(
+                "invalid_argument",
+                f"idle_timeout_seconds must be a whole number from 1 to 3600, got {idle}",
+                "Leave it out for the default of 120 seconds.",
+            )
+        now = time.monotonic()
+        self.undo_group = {
+            "name": name,
+            "owner": self._caller(),
+            "actions": [],
+            "command_count": 0,
+            "opened_at": now,
+            "last_command_at": now,
+            "idle_timeout": idle,
+        }
+        self.undo_group_ended_unasked = None
+        return {
+            "name": name,
+            "undo_description": f"MCP: {name}",
+            "document_name": None,
+            "idle_timeout_seconds": idle,
+            "message": f"Undo group '{name}' is open.",
+        }
+
+    def _end_undo_group(self, params: Dict) -> Dict:
+        """End the caller's group; report ended=false when none is open."""
+        if not self.undo_group:
+            result = {"ended": False, "message": "No undo group is open."}
+            last = self.undo_group_ended_unasked
+            if last:
+                if last["owner"] == self._caller():
+                    last["told"] = True
+                result["last_group"] = dict(last["summary"])
+            return result
+        owned = self.undo_group["owner"] == self._caller()
+        if not owned and not params.get("force"):
+            raise MockRhinoError(
+                "invalid_argument",
+                f"Undo group '{self.undo_group['name']}' was begun by another client",
+                "If that client is gone, call end_undo_group with force=true.",
+            )
+        summary = self._close_undo_group("requested" if owned else "forced")
+        return {"ended": True, **summary, "message": f"Undo group '{summary['name']}' ended."}
+
+    def _close_undo_group(self, reason: str) -> Dict:
+        group, self.undo_group = self.undo_group, None
+        if group["actions"]:
+            self.undo_stack.append(("group", group["name"], group["actions"]))
+            self.redo_stack.clear()
+        summary = {
+            "name": group["name"],
+            "end_reason": reason,
+            "command_count": group["command_count"],
+            "duration_seconds": round(time.monotonic() - group["opened_at"], 1),
+        }
+        if reason != "requested":
+            self.undo_group_ended_unasked = {
+                "summary": summary, "owner": group["owner"], "told": False,
+            }
+        return summary
+
+    def _caller(self):
+        """Who owns what this command begins: its session token, else its socket."""
+        session = getattr(self._client, "session", None)
+        if session:
+            return ("session", session)
+        return ("socket", getattr(self._client, "socket", None))
+
     def _undo(self, params: Dict) -> Dict:
         """Undo operations."""
+        self._refuse_inside_undo_group("undo")
         steps = params.get("steps", 1)
         undone = 0
 
@@ -890,6 +1459,7 @@ class MockRhinoServer:
 
     def _redo(self, params: Dict) -> Dict:
         """Redo operations."""
+        self._refuse_inside_undo_group("redo")
         steps = params.get("steps", 1)
         redone = 0
 
@@ -1108,20 +1678,113 @@ class MockRhinoServer:
             }
         return {"success": True, "output": "Mock C# ran.\n"}
 
-    def _capture_viewport(self, params: Dict) -> Dict:
-        """Mock viewport capture. Returns a 1x1 transparent PNG so callers
-        that decode base64 image_data succeed without dragging in real image
-        data. The wrapper logs viewport_name/width/height — surface them."""
-        # 1x1 transparent PNG (precomputed)
-        png_b64 = (
-            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNgAAIAAAUAAeImBZsAAAAASUVORK5CYII="
+    # Precomputed 1x1 images (a transparent PNG and a white JPEG).
+    TINY_PNG_B64 = (
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNgAAIAAAUAAeImBZsAAAAASUVORK5CYII="
+    )
+    TINY_JPEG_B64 = (
+        "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERX"
+        "RTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAB//EABQQAQAA"
+        "AAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AQH//2Q=="
+    )
+
+    # Rhino 8's built-in display modes, in the order the plugin lists them.
+    DISPLAY_MODES = ("Wireframe", "Shaded", "Rendered", "Ghosted", "X-Ray", "Technical",
+                     "Artistic", "Pen", "Arctic", "Raytraced")
+    # Same sentences as plugin/McpException.cs.
+    CAMERA_AND_FRAMING_MESSAGE = (
+        "An explicit camera (camera_location, camera_target, lens_length) cannot be "
+        "combined with framing (frame_object_ids, frame_bbox, zoom_to_fit)"
+    )
+    CAMERA_AND_FRAMING_GUIDANCE = (
+        "Pass camera_location, camera_target or lens_length to look from a known "
+        "point, or frame_object_ids, frame_bbox or zoom_to_fit to frame geometry, "
+        "not both."
+    )
+
+    def _check_capture_params(self, params: Dict) -> None:
+        """The refusals CaptureViewport.cs makes before touching any view."""
+        has_camera = any(
+            params.get(k) is not None for k in ("camera_location", "camera_target", "lens_length")
         )
+        has_frame = bool(params.get("zoom_to_fit")) or any(
+            params.get(k) is not None for k in ("frame_object_ids", "frame_bbox")
+        )
+        if has_camera and has_frame:
+            raise MockRhinoError("invalid_argument", self.CAMERA_AND_FRAMING_MESSAGE,
+                                 self.CAMERA_AND_FRAMING_GUIDANCE)
+        mode = params.get("display_mode")
+        if mode is not None:
+            match = next((m for m in self.DISPLAY_MODES if m.lower() == mode.lower()), None)
+            if match is None:
+                raise MockRhinoError(
+                    "invalid_argument", f"Display mode '{mode}' not found",
+                    "Use one of the available display modes: "
+                    + ", ".join(self.DISPLAY_MODES) + ".")
+            params["display_mode"] = match
+        for object_id in params.get("frame_object_ids") or []:
+            if object_id not in self.objects:
+                raise MockRhinoError("not_found", f"Object not found: {object_id}",
+                                     self.OBJECT_NOT_FOUND_GUIDANCE)
+
+    def _capture_viewport(self, params: Dict) -> Dict:
+        """Mock viewport capture. Returns a 1x1 PNG or JPEG (by format) so
+        callers that decode base64 image_data succeed without dragging in real
+        image data, plus the metadata fields CaptureViewport.cs reports."""
+        self._check_capture_params(params)
+        image_format = params.get("format", "png")
+        image_b64 = self.TINY_JPEG_B64 if image_format == "jpeg" else self.TINY_PNG_B64
+        target = params.get("viewport", "active")
+        name = self.active_viewport if target.lower() == "active" else next(
+            (n for n in self.viewports if n.lower() == target.lower()), None)
+        if name is None:
+            # A standard view the document lacks: the plugin temporarily
+            # reprojects the active view, in parallel projection.
+            name = target.capitalize()
+            viewport = {**self.viewports[self.active_viewport], "projection": "parallel"}
+        else:
+            viewport = dict(self.viewports[name])
+        viewport["name"] = name
+        # Temporary view state for this capture only: echoed into the metadata,
+        # never written back to self.viewports, as the plugin restores it.
+        if params.get("display_mode"):
+            viewport["display_mode"] = params["display_mode"]
+        for key in ("camera_location", "camera_target"):
+            if params.get(key) is not None:
+                viewport[key] = params[key]
+        frame = params.get("frame_bbox")
+        if params.get("frame_object_ids"):
+            boxes = [self.objects[i]["bounding_box"] for i in params["frame_object_ids"]]
+            frame = {"min": [min(b[0][a] for b in boxes) for a in range(3)],
+                     "max": [max(b[1][a] for b in boxes) for a in range(3)]}
+        if frame:
+            # Look at the middle of the box from the same direction as before.
+            center = [(lo + hi) / 2 for lo, hi in zip(frame["min"], frame["max"])]
+            offset = [loc - tgt for loc, tgt in
+                      zip(viewport["camera_location"], viewport["camera_target"])]
+            viewport["camera_target"] = center
+            viewport["camera_location"] = [c + o for c, o in zip(center, offset)]
+        visible = sum(1 for o in self.objects.values() if o.get("visible", True))
         return {
-            "image_data": png_b64,
-            "mime_type": "image/png",
-            "viewport_name": params.get("viewport", "active"),
+            "image_data": image_b64,
+            "mime_type": f"image/{image_format}",
+            "viewport_name": viewport["name"],
+            "viewport_target": target,
             "width": params.get("width", 800),
             "height": params.get("height", 600),
+            "show_grid": params.get("show_grid", True),
+            "show_axes": params.get("show_axes", True),
+            "show_cplane_axes": params.get("show_cplane_axes", False),
+            "object_count": len(self.objects),
+            "display_mode": viewport["display_mode"],
+            "projection": viewport["projection"],
+            "camera_location": viewport["camera_location"],
+            "camera_target": viewport["camera_target"],
+            "camera_up": list(viewport["camera_up"]),
+            "lens_length": params.get("lens_length", viewport["lens_length"]),
+            "scene_bounding_box": self._scene_bounding_box(),
+            "visible_object_count": visible,
+            "total_object_count": len(self.objects),
         }
 
     def _make_result_object(self, name: str, type_name: str = "BREP") -> str:
@@ -1202,7 +1865,7 @@ class MockRhinoServer:
             commands.append(entry)
 
         return {
-            "version": "0.0.0-mock",
+            "version": self.plugin_version,
             "command_count": len(commands),
             "commands": commands,
             "perception": {

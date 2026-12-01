@@ -1,0 +1,766 @@
+[
+  {
+    "id": "box",
+    "title": "01 \u00b7 Exact box",
+    "image": "assets/agent-box.png",
+    "source": "runs/20260905-184415-34495492/perspective.png",
+    "sha256": "39866ab3b5c1beb75e45c6ea010da348fdbce1582a710d890611ded7699ab840",
+    "report": "FIRST_LOOP.md",
+    "status": "Geometry passed",
+    "caption": "One solid at the required size and position. Early wireframe capture.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "prism",
+    "title": "02 \u00b7 Posed prism",
+    "image": "assets/agent-prism.png",
+    "source": "runs/20260905-205440-a9e6b334/perspective.png",
+    "sha256": "aba0bef0fc2711cfdf6e5231d94e306e6618cf11a81f9be212152ea30ca5c72d",
+    "report": "CAPTURE_REPAIR.md",
+    "status": "Geometry + capture passed",
+    "caption": "A later prism repeat after the framing repair; pose and geometry checked.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "hole",
+    "title": "03 \u00b7 Through-hole",
+    "image": "assets/agent-hole.png",
+    "source": "runs/20260905-201324-306962d7/perspective.png",
+    "sha256": "1fe94eecb524d7f164f114e793419aae61a46d08077b63f719d7dca2e8bc7f5e",
+    "report": "THROUGH_HOLE_LOOP.md",
+    "status": "Geometry passed",
+    "caption": "A true through-hole in one block, independently checked in the saved file.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "reference-box",
+    "title": "04 \u00b7 From three drawings",
+    "image": "assets/agent-reference-box.png",
+    "source": "runs/20260905-210251-4e4dc288/perspective.png",
+    "sha256": "518c6589313a94560c8182dad93783e46b362947e377bc20881cd7e2b54e261d",
+    "report": "REFERENCE_LOOP.md",
+    "status": "Constrained reconstruction passed",
+    "caption": "Agent output from calibrated orthographic drawings; this is not the reference image.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "chair-baseline",
+    "title": "05 \u00b7 Chair baseline",
+    "image": "assets/agent-chair-baseline.png",
+    "source": "runs/visual-20260906-084828-2fc89506/perspective.png",
+    "sha256": "a2f840ecddf229d9e6efb1b186f8ee250a41690eb74dca373d91d898803e1a05",
+    "report": "CHAIR_BASELINE.md",
+    "status": "Visual fidelity unscored",
+    "caption": "The first schematic chair. Separate hard panels and open frame strips motivated the focused tasks.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "curved-strip",
+    "title": "06 \u00b7 Solid curved strip",
+    "image": "assets/agent-curved-strip.png",
+    "source": "runs/20260906-141535-2697590c/perspective.png",
+    "sha256": "50c21e7841d3e42f85eab2bbfb34f2ca6dda34b680238d4fbac042c765010020",
+    "report": "STRIP_MODELER_LOOP.md",
+    "status": "Geometry passed",
+    "caption": "The repaired sweep can make a closed strip. This isolated workflow is now used in phase 12.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "layer-assembly",
+    "title": "07 \u00b7 Layer organization",
+    "image": "assets/agent-layer-assembly.png",
+    "source": "runs/layer-model-20260906-160939-63c22fdf/perspective.png",
+    "sha256": "204e2b2987192ca51952d450ec01300ff8dbbac44b7fcfdf0d9f9ef13f911968",
+    "report": "LAYER_PARENT_TRIAL.md",
+    "status": "Geometry + layers passed",
+    "caption": "Two cubes with correctly assigned duplicate Part names in separate branches.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "deep-stand",
+    "title": "08 \u00b7 Deeper assembly",
+    "image": "assets/agent-deep-stand.png",
+    "source": "runs/layer-model-20260906-162305-f09de086/perspective.png",
+    "sha256": "f1b6474d74683e4270157eb8db536e57953770b4ad51652d612b987e21113c2f",
+    "report": "DEEP_LAYER_TRANSFER.md",
+    "status": "Geometry + layers passed",
+    "caption": "Three parts under nine layers; repeated Support and Part names across four levels.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "cushion-top",
+    "title": "09 \u00b7 Continuous cushion top",
+    "image": "assets/agent-cushion-perspective.png",
+    "source": "runs/cushion-model-20260906-164426-a4a9967e/perspective-shaded.png",
+    "sha256": "350bf3ac58a97b3314abe548d9f73823978db3cf14f83cad360096751fa203df",
+    "report": "CUSHION_TOP_LOOP.md",
+    "status": "Geometry + layers passed",
+    "caption": "One smooth four-lobed top surface. Open surface only; thickness and closed-body construction follow.",
+    "kind": "actual_rhino_capture",
+    "views": {
+      "perspective": {
+        "image": "assets/agent-cushion-perspective.png",
+        "source": "runs/cushion-model-20260906-164426-a4a9967e/perspective-shaded.png",
+        "sha256": "350bf3ac58a97b3314abe548d9f73823978db3cf14f83cad360096751fa203df"
+      },
+      "top": {
+        "image": "assets/agent-cushion-top.png",
+        "source": "runs/cushion-model-20260906-164426-a4a9967e/top-shaded.png",
+        "sha256": "1d9d0584aff50bfff4362de2238b60156fdda51108fba54169ea20c2bac0a88e"
+      },
+      "front": {
+        "image": "assets/agent-cushion-front.png",
+        "source": "runs/cushion-model-20260906-164426-a4a9967e/front-shaded.png",
+        "sha256": "0ad3c29b14c44e6f88260b3ec9b8e7e3b7db7cd0f66fef4572d2cc572701aa95"
+      }
+    }
+  },
+  {
+    "id": "cushion-body",
+    "title": "10 \u00b7 Closed cushion body",
+    "image": "assets/agent-cushion-body-perspective.png",
+    "source": "runs/cushion-body-model-20260906-170006-73abe04e/perspective-shaded.png",
+    "sha256": "03042239f8168a8e3bb8f6b65e59ec2ac343438f09fad19eb06b2762246b4c42",
+    "views": {
+      "perspective": {
+        "image": "assets/agent-cushion-body-perspective.png",
+        "source": "runs/cushion-body-model-20260906-170006-73abe04e/perspective-shaded.png",
+        "sha256": "03042239f8168a8e3bb8f6b65e59ec2ac343438f09fad19eb06b2762246b4c42"
+      },
+      "top": {
+        "image": "assets/agent-cushion-body-top.png",
+        "source": "runs/cushion-body-model-20260906-170006-73abe04e/top-shaded.png",
+        "sha256": "cc908e27ffc3c7a7308640404f164617b413e68a34ffa1bc1cd632094b7ef8c8"
+      },
+      "front": {
+        "image": "assets/agent-cushion-body-front.png",
+        "source": "runs/cushion-body-model-20260906-170006-73abe04e/front-shaded.png",
+        "sha256": "f77fdf25e485983b9596b8afd9cc9307d9513a7ff20caca15a9b39b9c4d4cefd"
+      }
+    },
+    "report": "CUSHION_BODY_LOOP.md",
+    "status": "Closed solid + layers passed",
+    "caption": "100 mm footprint, minimum vertical thickness 10 mm. Native Join closes six agent-built surfaces; sharp perimeter joins are intentional.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "cushion-body-scaled",
+    "title": "11 \u00b7 Smaller closed body",
+    "image": "assets/agent-cushion-body-scaled-perspective.png",
+    "source": "runs/cushion-body-model-20260906-170246-4abd21d9/perspective-shaded.png",
+    "sha256": "27a0539a6f0a41f5f453deca56956b986aa91a12b9fd2bbfc96612d708907bb0",
+    "views": {
+      "perspective": {
+        "image": "assets/agent-cushion-body-scaled-perspective.png",
+        "source": "runs/cushion-body-model-20260906-170246-4abd21d9/perspective-shaded.png",
+        "sha256": "27a0539a6f0a41f5f453deca56956b986aa91a12b9fd2bbfc96612d708907bb0"
+      },
+      "top": {
+        "image": "assets/agent-cushion-body-scaled-top.png",
+        "source": "runs/cushion-body-model-20260906-170246-4abd21d9/top-shaded.png",
+        "sha256": "50593c4b0e8ea31f49f9c6cd29312467c821bd1ea69a787ee29cf51a27128b33"
+      },
+      "front": {
+        "image": "assets/agent-cushion-body-scaled-front.png",
+        "source": "runs/cushion-body-model-20260906-170246-4abd21d9/front-shaded.png",
+        "sha256": "e6a168467e4f5d192d8fbb03d6ea7ac569ed8cac93efaa03585c37804fea1764"
+      }
+    },
+    "report": "CUSHION_BODY_LOOP.md",
+    "status": "Scale variation passed",
+    "caption": "Fresh agent: 75 mm footprint and 7.5 mm minimum thickness. Images are fitted independently; saved geometry verifies scale.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "chair-integration",
+    "title": "12 \u00b7 Chair integration attempt",
+    "image": "assets/agent-chair-integration-perspective.png",
+    "source": "runs/integration-20260906-171254-6eb9935e/perspective-shaded.png",
+    "sha256": "0c9168b6e2f0aa1f31ba8fcf73a3da168bdee0fd4abe96c6be6b3b3f005a6342",
+    "views": {
+      "perspective": {
+        "image": "assets/agent-chair-integration-perspective.png",
+        "source": "runs/integration-20260906-171254-6eb9935e/perspective-shaded.png",
+        "sha256": "0c9168b6e2f0aa1f31ba8fcf73a3da168bdee0fd4abe96c6be6b3b3f005a6342"
+      },
+      "top": {
+        "image": "assets/agent-chair-integration-top.png",
+        "source": "runs/integration-20260906-171254-6eb9935e/top-shaded.png",
+        "sha256": "33093b6a67bb533207ce2976c4879c5ecf6370e34addc7d8f03e361a80f2536d"
+      },
+      "front": {
+        "image": "assets/agent-chair-integration-front.png",
+        "source": "runs/integration-20260906-171254-6eb9935e/front-shaded.png",
+        "sha256": "c1a6a654aad44b1d143c5d13149b8b2124899fca7807fa535636fc8c9b8ff1a3"
+      }
+    },
+    "report": "CHAIR_INTEGRATION.md",
+    "status": "Partial integration; visual unscored",
+    "caption": "28 valid objects. Seat, frame and layers pass integration checks; back cushion remains open with four naked edges.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "posed-cushion-contaminated",
+    "title": "13 \u00b7 Reclined cushion \u00b7 rejected file",
+    "image": "assets/agent-posed-cushion-contaminated-perspective.png",
+    "source": "runs/posed-cushion-model-20260906-174420-3b37dd79/perspective-shaded.png",
+    "sha256": "069bdb97ce697a4d1042015524ad5bfda46ce788b24194a296275f585e568081",
+    "report": "POSED_CUSHION_LOOP.md",
+    "status": "Failed \u00b7 hidden extra objects",
+    "caption": "The visible cushion is closed, but the saved file contains 65 hidden display copies left by the comparison harness. The one-object check correctly rejects it. This is why a screenshot alone cannot establish a clean model.",
+    "kind": "actual_rhino_capture",
+    "additional_views": {
+      "front": {
+        "image": "assets/agent-posed-cushion-contaminated-front.png",
+        "source": "runs/posed-cushion-model-20260906-174420-3b37dd79/front-shaded.png",
+        "sha256": "e784b56888deb1dbdacb5937cea5c87fea9556de94472e2afed0bd52354c702a"
+      },
+      "top": {
+        "image": "assets/agent-posed-cushion-contaminated-top.png",
+        "source": "runs/posed-cushion-model-20260906-174420-3b37dd79/top-shaded.png",
+        "sha256": "fe4e51cef52755cd560bf53b74501ae10361ed46c25f8e861a38c274e8338f63"
+      }
+    }
+  },
+  {
+    "id": "posed-cushion-reclined",
+    "title": "14 \u00b7 Reclined cushion \u00b7 clean repeat",
+    "image": "assets/agent-posed-cushion-reclined-perspective.png",
+    "source": "runs/posed-cushion-model-20260906-175112-f2f8dd8d/perspective-shaded.png",
+    "sha256": "7b1a72297252a4f205b4fbeb5f338ffb6c657c37c30fe354b3c187ad9b196e13",
+    "report": "POSED_CUSHION_LOOP.md",
+    "status": "17 geometry + layer checks passed",
+    "caption": "A fresh agent closes the local cushion, then rotates it 65\u00b0 and moves it into place. The saved file contains exactly one solid with zero open edges. Maximum sampled surface error: 0.24 mm.",
+    "kind": "actual_rhino_capture",
+    "additional_views": {
+      "front": {
+        "image": "assets/agent-posed-cushion-reclined-front.png",
+        "source": "runs/posed-cushion-model-20260906-175112-f2f8dd8d/front-shaded.png",
+        "sha256": "5311852deba61ccc9ef6afe7ee72e7f953d4e6a85729837b42eb0ddd020ab1dc"
+      },
+      "top": {
+        "image": "assets/agent-posed-cushion-reclined-top.png",
+        "source": "runs/posed-cushion-model-20260906-175112-f2f8dd8d/top-shaded.png",
+        "sha256": "2a8ac2b300a94897a9ac11a064b6eb6de44ba3e215dce718f7f0934ecad37558"
+      }
+    }
+  },
+  {
+    "id": "posed-cushion-alternate-failed",
+    "title": "15 \u00b7 Alternate pose \u00b7 failed attempt",
+    "image": "assets/agent-posed-cushion-alternate-failed-perspective.png",
+    "source": "runs/posed-cushion-model-20260906-175410-5bf01af5/perspective-shaded.png",
+    "sha256": "34b01fcd910d3f10e2560ab08d0ceb8c8b8da5adc67e83bf45e75f2d6aaf6602",
+    "report": "POSED_CUSHION_LOOP.md",
+    "status": "Failed \u00b7 tool budget exhausted",
+    "caption": "The agent interpreted a flat bounding-box response as a flat surface, switched to small patches and exhausted its budget. The saved file has 42 objects and fails. A minimal probe later confirms that the surface can be curved despite that initial bounding-box report.",
+    "kind": "actual_rhino_capture",
+    "additional_views": {
+      "front": {
+        "image": "assets/agent-posed-cushion-alternate-failed-front.png",
+        "source": "runs/posed-cushion-model-20260906-175410-5bf01af5/front-shaded.png",
+        "sha256": "31cb097529e969933a57f3afaa994a67b8fe8952029086617a213a453044080e"
+      },
+      "top": {
+        "image": "assets/agent-posed-cushion-alternate-failed-top.png",
+        "source": "runs/posed-cushion-model-20260906-175410-5bf01af5/top-shaded.png",
+        "sha256": "afbd9946542ee1d3d628bd08bd67a6673ae0ba6ecea31554c1fb0c7509f3dcd7"
+      }
+    }
+  },
+  {
+    "id": "release-040-primitives",
+    "title": "0.4.0 \u00b7 primitives",
+    "image": "assets/release-040-primitives.png",
+    "source": "runs/workflow-baseline-20260909-224405-9db2a702/task-1/perspective.png",
+    "sha256": "22345f1b4bbdf870a3b2a2a8d99d4e86ca80f2e4dbffa538bedbf8daa6010c5c",
+    "report": "workflow/REBASELINE_040.md",
+    "status": "Geometry passed",
+    "caption": "Fresh v2 baseline attempt; saved-file verdict, not agent completion claim.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "release-040-subtractive-solids",
+    "title": "0.4.0 \u00b7 subtractive-solids",
+    "image": "assets/release-040-subtractive-solids.png",
+    "source": "runs/workflow-baseline-20260909-224405-9db2a702/task-2/perspective.png",
+    "sha256": "0138325a9506151d68c9298cf4fc35a28b4cbb18a5f74ed28d7e417c2a0130fe",
+    "report": "workflow/REBASELINE_040.md",
+    "status": "Geometry passed",
+    "caption": "Fresh v2 baseline attempt; saved-file verdict, not agent completion claim.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "release-040-posed-solids",
+    "title": "0.4.0 \u00b7 posed-solids",
+    "image": "assets/release-040-posed-solids.png",
+    "source": "runs/workflow-baseline-20260909-224405-9db2a702/task-3/perspective.png",
+    "sha256": "aba0bef0fc2711cfdf6e5231d94e306e6618cf11a81f9be212152ea30ca5c72d",
+    "report": "workflow/REBASELINE_040.md",
+    "status": "Geometry passed",
+    "caption": "Fresh v2 baseline attempt; saved-file verdict, not agent completion claim.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "release-040-trimmed-patches",
+    "title": "0.4.0 \u00b7 trimmed-patches",
+    "image": "assets/release-040-trimmed-patches.png",
+    "source": "runs/workflow-baseline-20260909-224405-9db2a702/task-4/perspective.png",
+    "sha256": "3ea2e152039db704c01e2d4181a073726b4441bb2eca30195be66d7b5974368a",
+    "report": "workflow/REBASELINE_040.md",
+    "status": "Geometry passed",
+    "caption": "Fresh v2 baseline attempt; saved-file verdict, not agent completion claim.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "release-040-curved-panels",
+    "title": "0.4.0 \u00b7 curved-panels",
+    "image": "assets/release-040-curved-panels.png",
+    "source": "runs/workflow-baseline-20260909-224405-9db2a702/task-5/perspective.png",
+    "sha256": "de7d223c1e8aede9c7e466a0a3d880cd974e00a265d9be765bfddff5ac062256",
+    "report": "workflow/REBASELINE_040.md",
+    "status": "Geometry passed",
+    "caption": "Fresh v2 baseline attempt; saved-file verdict, not agent completion claim.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m2-native-editing-existing",
+    "title": "M2 \u00b7 native \u00b7 editing-existing",
+    "image": "assets/m2-native-editing-existing.png",
+    "source": "runs/workflow-baseline-20260909-235243-2ca8879e/task-1/perspective.png",
+    "sha256": "7760832a32fbaa228a9cfea94e160cb87436b957fc693aac873aa30f336fdb9d",
+    "report": "workflow/SCENE_BENCHMARKS.md",
+    "status": "Workflow passed",
+    "caption": "12 calls, 0 failures. Saved-file verdict: pass.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m2-native-small-assemblies",
+    "title": "M2 \u00b7 native \u00b7 small-assemblies",
+    "image": "assets/m2-native-small-assemblies.png",
+    "source": "runs/workflow-baseline-20260909-235243-2ca8879e/task-2/perspective.png",
+    "sha256": "b47161756723e091380e3406778e4498027085a578f65eb574b8efc567b4052d",
+    "report": "workflow/SCENE_BENCHMARKS.md",
+    "status": "Layer assignment failed",
+    "caption": "23 calls, 6 failures. Saved-file verdict: fail.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m2-native-document-inspection",
+    "title": "M2 \u00b7 native \u00b7 document-inspection",
+    "image": "assets/m2-native-document-inspection.png",
+    "source": "runs/workflow-baseline-20260909-235243-2ca8879e/task-3/perspective.png",
+    "sha256": "a5dc0417136f7a7d91ff045efd8234a37091381bd6ed04ba18c5dc637993932e",
+    "report": "workflow/SCENE_BENCHMARKS.md",
+    "status": "Workflow passed",
+    "caption": "5 calls, 0 failures. Saved-file verdict: pass.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m2-native-recovery",
+    "title": "M2 \u00b7 native \u00b7 recovery",
+    "image": "assets/m2-native-recovery.png",
+    "source": "runs/workflow-baseline-20260909-235243-2ca8879e/task-4/perspective.png",
+    "sha256": "08570fdb274e3bf5e1062d4f356cbabd091edfb7ffc10183ae9189a0294912f4",
+    "report": "workflow/SCENE_BENCHMARKS.md",
+    "status": "Layer assignment failed",
+    "caption": "9 calls, 2 failures. Saved-file verdict: fail.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m2-full-editing-existing",
+    "title": "M2 \u00b7 full \u00b7 editing-existing",
+    "image": "assets/m2-full-editing-existing.png",
+    "source": "runs/workflow-baseline-20260909-235618-5aa1776e/task-1/perspective.png",
+    "sha256": "7760832a32fbaa228a9cfea94e160cb87436b957fc693aac873aa30f336fdb9d",
+    "report": "workflow/SCENE_BENCHMARKS.md",
+    "status": "Workflow passed",
+    "caption": "14 calls, 1 failures. Saved-file verdict: pass.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m2-full-small-assemblies",
+    "title": "M2 \u00b7 full \u00b7 small-assemblies",
+    "image": "assets/m2-full-small-assemblies.png",
+    "source": "runs/workflow-baseline-20260909-235618-5aa1776e/task-2/perspective.png",
+    "sha256": "b47161756723e091380e3406778e4498027085a578f65eb574b8efc567b4052d",
+    "report": "workflow/SCENE_BENCHMARKS.md",
+    "status": "Workflow passed",
+    "caption": "24 calls, 5 failures. Saved-file verdict: pass.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m2-full-document-inspection",
+    "title": "M2 \u00b7 full \u00b7 document-inspection",
+    "image": "assets/m2-full-document-inspection.png",
+    "source": "runs/workflow-baseline-20260909-235618-5aa1776e/task-3/perspective.png",
+    "sha256": "a5dc0417136f7a7d91ff045efd8234a37091381bd6ed04ba18c5dc637993932e",
+    "report": "workflow/SCENE_BENCHMARKS.md",
+    "status": "Workflow passed",
+    "caption": "6 calls, 0 failures. Saved-file verdict: pass.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m2-full-recovery",
+    "title": "M2 \u00b7 full \u00b7 recovery",
+    "image": "assets/m2-full-recovery.png",
+    "source": "runs/workflow-baseline-20260909-235618-5aa1776e/task-4/perspective.png",
+    "sha256": "08570fdb274e3bf5e1062d4f356cbabd091edfb7ffc10183ae9189a0294912f4",
+    "report": "workflow/SCENE_BENCHMARKS.md",
+    "status": "Workflow passed",
+    "caption": "11 calls, 2 failures. Saved-file verdict: pass.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m3-cycle1-baseline-small-assemblies",
+    "title": "M3-1 \u00b7 baseline \u00b7 small-assemblies",
+    "image": "assets/m3-cycle1-baseline-small-assemblies.png",
+    "source": "runs/workflow-binary-20260910-085542-7d89feb3/task-1-pair-1-baseline/perspective.png",
+    "sha256": "b47161756723e091380e3406778e4498027085a578f65eb574b8efc567b4052d",
+    "report": "workflow/M3.md",
+    "status": "Workflow passed",
+    "caption": "First prespecified pair; 24 calls, 5 failures.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m3-cycle1-candidate-small-assemblies",
+    "title": "M3-1 \u00b7 candidate \u00b7 small-assemblies",
+    "image": "assets/m3-cycle1-candidate-small-assemblies.png",
+    "source": "runs/workflow-binary-20260910-085542-7d89feb3/task-1-pair-1-candidate/perspective.png",
+    "sha256": "b47161756723e091380e3406778e4498027085a578f65eb574b8efc567b4052d",
+    "report": "workflow/M3.md",
+    "status": "Workflow passed",
+    "caption": "First prespecified pair; 13 calls, 0 failures.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m3-cycle1-baseline-recovery",
+    "title": "M3-1 \u00b7 baseline \u00b7 recovery",
+    "image": "assets/m3-cycle1-baseline-recovery.png",
+    "source": "runs/workflow-binary-20260910-085542-7d89feb3/task-2-pair-1-baseline/perspective.png",
+    "sha256": "08570fdb274e3bf5e1062d4f356cbabd091edfb7ffc10183ae9189a0294912f4",
+    "report": "workflow/M3.md",
+    "status": "Workflow passed",
+    "caption": "First prespecified pair; 13 calls, 1 failures.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m3-cycle1-candidate-recovery",
+    "title": "M3-1 \u00b7 candidate \u00b7 recovery",
+    "image": "assets/m3-cycle1-candidate-recovery.png",
+    "source": "runs/workflow-binary-20260910-085542-7d89feb3/task-2-pair-1-candidate/perspective.png",
+    "sha256": "08570fdb274e3bf5e1062d4f356cbabd091edfb7ffc10183ae9189a0294912f4",
+    "report": "workflow/M3.md",
+    "status": "Workflow passed",
+    "caption": "First prespecified pair; 10 calls, 0 failures.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m3-cycle1-baseline-planar-curve-editing",
+    "title": "M3-1 \u00b7 baseline \u00b7 planar-curve-editing",
+    "image": "assets/m3-cycle1-baseline-planar-curve-editing.png",
+    "source": "runs/workflow-binary-20260910-085542-7d89feb3/task-3-pair-1-baseline/perspective.png",
+    "sha256": "357ba370f0c0e6fcac8c130a74662cb6cb3b656de6a6f3f9a443ce278f894c92",
+    "report": "workflow/M3.md",
+    "status": "Workflow passed",
+    "caption": "First prespecified pair; 27 calls, 1 failures.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m3-cycle1-candidate-planar-curve-editing",
+    "title": "M3-1 \u00b7 candidate \u00b7 planar-curve-editing",
+    "image": "assets/m3-cycle1-candidate-planar-curve-editing.png",
+    "source": "runs/workflow-binary-20260910-085542-7d89feb3/task-3-pair-1-candidate/perspective.png",
+    "sha256": "237cf965fbeed1b0427b0af32696424624dbc87549f8fc42d7fac1828317a212",
+    "report": "workflow/M3.md",
+    "status": "Workflow passed",
+    "caption": "First prespecified pair; 19 calls, 0 failures.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m3-cycle2-baseline-document-inspection",
+    "title": "M3-2 \u00b7 baseline \u00b7 document-inspection",
+    "image": "assets/m3-cycle2-baseline-document-inspection.png",
+    "source": "runs/workflow-binary-20260910-093344-5aa4136d/task-1-pair-1-baseline/perspective.png",
+    "sha256": "a5dc0417136f7a7d91ff045efd8234a37091381bd6ed04ba18c5dc637993932e",
+    "report": "workflow/M3.md",
+    "status": "Workflow passed",
+    "caption": "First prespecified pair; 4 calls, 0 failures.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m3-cycle2-candidate-document-inspection",
+    "title": "M3-2 \u00b7 candidate \u00b7 document-inspection",
+    "image": "assets/m3-cycle2-candidate-document-inspection.png",
+    "source": "runs/workflow-binary-20260910-093344-5aa4136d/task-1-pair-1-candidate/perspective.png",
+    "sha256": "a5dc0417136f7a7d91ff045efd8234a37091381bd6ed04ba18c5dc637993932e",
+    "report": "workflow/M3.md",
+    "status": "Workflow passed",
+    "caption": "First prespecified pair; 3 calls, 0 failures.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m3-cycle2-baseline-editing-existing",
+    "title": "M3-2 \u00b7 baseline \u00b7 editing-existing",
+    "image": "assets/m3-cycle2-baseline-editing-existing.png",
+    "source": "runs/workflow-binary-20260910-093344-5aa4136d/task-2-pair-1-baseline/perspective.png",
+    "sha256": "7760832a32fbaa228a9cfea94e160cb87436b957fc693aac873aa30f336fdb9d",
+    "report": "workflow/M3.md",
+    "status": "Workflow passed",
+    "caption": "First prespecified pair; 12 calls, 0 failures.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m3-cycle2-candidate-editing-existing",
+    "title": "M3-2 \u00b7 candidate \u00b7 editing-existing",
+    "image": "assets/m3-cycle2-candidate-editing-existing.png",
+    "source": "runs/workflow-binary-20260910-093344-5aa4136d/task-2-pair-1-candidate/perspective.png",
+    "sha256": "7760832a32fbaa228a9cfea94e160cb87436b957fc693aac873aa30f336fdb9d",
+    "report": "workflow/M3.md",
+    "status": "Workflow passed",
+    "caption": "First prespecified pair; 10 calls, 0 failures.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m3-cycle2-baseline-section-extraction",
+    "title": "M3-2 \u00b7 baseline \u00b7 section-extraction",
+    "image": "assets/m3-cycle2-baseline-section-extraction.png",
+    "source": "runs/workflow-binary-20260910-093344-5aa4136d/task-3-pair-1-baseline/perspective.png",
+    "sha256": "275cdce099d14bd80020d2a3c60c27d929ab5de772d425f0babf9b05c78dc6b3",
+    "report": "workflow/M3.md",
+    "status": "Workflow passed",
+    "caption": "First prespecified pair; 25 calls, 3 failures.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m3-cycle2-candidate-section-extraction",
+    "title": "M3-2 \u00b7 candidate \u00b7 section-extraction",
+    "image": "assets/m3-cycle2-candidate-section-extraction.png",
+    "source": "runs/workflow-binary-20260910-093344-5aa4136d/task-3-pair-1-candidate/perspective.png",
+    "sha256": "275cdce099d14bd80020d2a3c60c27d929ab5de772d425f0babf9b05c78dc6b3",
+    "report": "workflow/M3.md",
+    "status": "Workflow passed",
+    "caption": "First prespecified pair; 13 calls, 0 failures.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "release-041-primitives",
+    "title": "0.4.1 \u00b7 primitives",
+    "image": "assets/release-041-primitives.png",
+    "source": "runs/workflow-baseline-20260910-140717-69aab83c/task-1/perspective.png",
+    "sha256": "22345f1b4bbdf870a3b2a2a8d99d4e86ca80f2e4dbffa538bedbf8daa6010c5c",
+    "report": "workflow/REBASELINE_041.md",
+    "status": "Geometry passed",
+    "caption": "3 tool calls; 0 failed calls. First fixed release-pilot attempt.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "release-041-subtractive-solids",
+    "title": "0.4.1 \u00b7 subtractive-solids",
+    "image": "assets/release-041-subtractive-solids.png",
+    "source": "runs/workflow-baseline-20260910-140717-69aab83c/task-2/perspective.png",
+    "sha256": "d8fa84a4d221772ed7bfde8790a9d78531a2c09840768519c9b5fa0722e00342",
+    "report": "workflow/REBASELINE_041.md",
+    "status": "Geometry passed",
+    "caption": "7 tool calls; 0 failed calls. First fixed release-pilot attempt.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "release-041-posed-solids",
+    "title": "0.4.1 \u00b7 posed-solids",
+    "image": "assets/release-041-posed-solids.png",
+    "source": "runs/workflow-baseline-20260910-140717-69aab83c/task-3/perspective.png",
+    "sha256": "aba0bef0fc2711cfdf6e5231d94e306e6618cf11a81f9be212152ea30ca5c72d",
+    "report": "workflow/REBASELINE_041.md",
+    "status": "Geometry passed",
+    "caption": "8 tool calls; 0 failed calls. First fixed release-pilot attempt.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "release-041-trimmed-patches",
+    "title": "0.4.1 \u00b7 trimmed-patches",
+    "image": "assets/release-041-trimmed-patches.png",
+    "source": "runs/workflow-baseline-20260910-140717-69aab83c/task-4/perspective.png",
+    "sha256": "4c96e4fe016a59c91abe2fb69d81690188ee54421fbfcc62b49c795d82c8b40c",
+    "report": "workflow/REBASELINE_041.md",
+    "status": "Geometry passed",
+    "caption": "15 tool calls; 0 failed calls. First fixed release-pilot attempt.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "release-041-curved-panels",
+    "title": "0.4.1 \u00b7 curved-panels",
+    "image": "assets/release-041-curved-panels.png",
+    "source": "runs/workflow-baseline-20260910-140717-69aab83c/task-5/perspective.png",
+    "sha256": "0dbd43af172c6405ddccb25b2905d9515fcdaf0eda518313e69b68e40bd257de",
+    "report": "workflow/REBASELINE_041.md",
+    "status": "Geometry failed",
+    "caption": "7 tool calls; 0 failed calls. First fixed release-pilot attempt.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m3b1-panel-baseline",
+    "title": "M3b-1 \u00b7 panel \u00b7 baseline",
+    "image": "assets/m3b1-panel-baseline.png",
+    "source": "runs/workflow-binary-20260910-142439-01635fa7/task-1-pair-1-baseline/perspective.png",
+    "sha256": "4c49fa95ae5b9c6d1b576913fca2a54c9209c514c51558a4f8ae0c10f173d6c8",
+    "report": "workflow/M3B.md",
+    "status": "Geometry passed; intervention rejected",
+    "caption": "First prespecified pair; saved-file pass does not establish improvement.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m3b1-panel-candidate",
+    "title": "M3b-1 \u00b7 panel \u00b7 candidate",
+    "image": "assets/m3b1-panel-candidate.png",
+    "source": "runs/workflow-binary-20260910-142439-01635fa7/task-1-pair-1-candidate/perspective.png",
+    "sha256": "f045a0b5912465c7871df9e5985acc5d0479978bd6cfbc0883154af289dee951",
+    "report": "workflow/M3B.md",
+    "status": "Geometry passed; intervention rejected",
+    "caption": "First prespecified pair; saved-file pass does not establish improvement.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m3b1-closed-network-baseline",
+    "title": "M3b-1 \u00b7 closed-network \u00b7 baseline",
+    "image": "assets/m3b1-closed-network-baseline.png",
+    "source": "runs/workflow-binary-20260910-142439-01635fa7/task-3-pair-1-baseline/perspective.png",
+    "sha256": "11b8ed8b05976b3ba4c4fb00db5124723f07d3c05a0aac57e2751ecb9dd2c4c3",
+    "report": "workflow/M3B.md",
+    "status": "Geometry passed; intervention rejected",
+    "caption": "First prespecified pair; saved-file pass does not establish improvement.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m3b1-closed-network-candidate",
+    "title": "M3b-1 \u00b7 closed-network \u00b7 candidate",
+    "image": "assets/m3b1-closed-network-candidate.png",
+    "source": "runs/workflow-binary-20260910-142439-01635fa7/task-3-pair-1-candidate/perspective.png",
+    "sha256": "11b8ed8b05976b3ba4c4fb00db5124723f07d3c05a0aac57e2751ecb9dd2c4c3",
+    "report": "workflow/M3B.md",
+    "status": "Geometry passed; intervention rejected",
+    "caption": "First prespecified pair; saved-file pass does not establish improvement.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m3b2-assembly-baseline",
+    "title": "M3b-2 \u00b7 assembly \u00b7 baseline",
+    "image": "assets/m3b2-assembly-baseline.png",
+    "source": "runs/workflow-binary-20260910-150113-c655917f/task-2-pair-1-baseline/perspective.png",
+    "sha256": "b47161756723e091380e3406778e4498027085a578f65eb574b8efc567b4052d",
+    "report": "workflow/M3B.md",
+    "status": "Geometry passed",
+    "caption": "First fixed pair; intervention rejected under the failed-call gate.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m3b2-assembly-candidate",
+    "title": "M3b-2 \u00b7 assembly \u00b7 candidate",
+    "image": "assets/m3b2-assembly-candidate.png",
+    "source": "runs/workflow-binary-20260910-150113-c655917f/task-2-pair-1-candidate/perspective.png",
+    "sha256": "b47161756723e091380e3406778e4498027085a578f65eb574b8efc567b4052d",
+    "report": "workflow/M3B.md",
+    "status": "Geometry passed",
+    "caption": "First fixed pair; intervention rejected under the failed-call gate.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m3b2-projection-baseline",
+    "title": "M3b-2 \u00b7 projection \u00b7 baseline",
+    "image": "assets/m3b2-projection-baseline.png",
+    "source": "runs/workflow-binary-20260910-150113-c655917f/task-3-pair-1-baseline/perspective.png",
+    "sha256": "53819b378ab27ae3a65adda7e969b4fa134ec5c020eb34aeac1c169b63cd9116",
+    "report": "workflow/M3B.md",
+    "status": "Geometry passed",
+    "caption": "First fixed pair; intervention rejected under the failed-call gate.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m3b2-projection-candidate",
+    "title": "M3b-2 \u00b7 projection \u00b7 candidate",
+    "image": "assets/m3b2-projection-candidate.png",
+    "source": "runs/workflow-binary-20260910-150113-c655917f/task-3-pair-1-candidate/perspective.png",
+    "sha256": "53819b378ab27ae3a65adda7e969b4fa134ec5c020eb34aeac1c169b63cd9116",
+    "report": "workflow/M3B.md",
+    "status": "Geometry passed",
+    "caption": "First fixed pair; intervention rejected under the failed-call gate.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m6-discovery-point-array",
+    "title": "M6 \u00b7 point-array",
+    "image": "assets/m6-discovery-point-array.png",
+    "source": "runs/workflow-baseline-20260910-154702-9c262712/task-1/perspective.png",
+    "sha256": "ade7299ed740b2f85dd049add69b5ddbe0a2e3d4f234a22b3f5fcc81f7a2f162",
+    "report": "workflow/GRASSHOPPER.md",
+    "status": "Graph and outputs passed",
+    "caption": "8 calls, zero failures; fresh release0.4.1 GH-only discovery.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m6-discovery-circle-profiles",
+    "title": "M6 \u00b7 circle-profiles",
+    "image": "assets/m6-discovery-circle-profiles.png",
+    "source": "runs/workflow-baseline-20260910-154702-9c262712/task-2/perspective.png",
+    "sha256": "d5eaf9aa42077cee719a85ac0a1fab163d524a0ac5fb8264e0463f62d85e4462",
+    "report": "workflow/GRASSHOPPER.md",
+    "status": "Graph and outputs passed",
+    "caption": "12 calls, zero failures; fresh release0.4.1 GH-only discovery.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m6-discovery-loft-sections",
+    "title": "M6 \u00b7 loft-sections",
+    "image": "assets/m6-discovery-loft-sections.png",
+    "source": "runs/workflow-baseline-20260910-154702-9c262712/task-3/perspective.png",
+    "sha256": "176aa476621d2f139f5eb84e610c53338b09b910b0257f367ed0fa3c147f1439",
+    "report": "workflow/GRASSHOPPER.md",
+    "status": "Graph and outputs passed",
+    "caption": "15 calls, zero failures; fresh release0.4.1 GH-only discovery.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m6-cycle1-point-array-baseline",
+    "title": "M6 trial \u00b7 point-array \u00b7 baseline",
+    "image": "assets/m6-cycle1-point-array-baseline.png",
+    "source": "runs/workflow-binary-20260910-155941-b3b13d0e/task-1-pair-1-baseline/perspective.png",
+    "sha256": "ade7299ed740b2f85dd049add69b5ddbe0a2e3d4f234a22b3f5fcc81f7a2f162",
+    "report": "workflow/GRASSHOPPER.md",
+    "status": "Graph and outputs passed",
+    "caption": "First fixed pair; description intervention rejected on failed-call gate.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m6-cycle1-point-array-candidate",
+    "title": "M6 trial \u00b7 point-array \u00b7 candidate",
+    "image": "assets/m6-cycle1-point-array-candidate.png",
+    "source": "runs/workflow-binary-20260910-155941-b3b13d0e/task-1-pair-1-candidate/perspective.png",
+    "sha256": "ade7299ed740b2f85dd049add69b5ddbe0a2e3d4f234a22b3f5fcc81f7a2f162",
+    "report": "workflow/GRASSHOPPER.md",
+    "status": "Graph and outputs passed",
+    "caption": "First fixed pair; description intervention rejected on failed-call gate.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m6-cycle1-vector-frame-baseline",
+    "title": "M6 trial \u00b7 vector-frame \u00b7 baseline",
+    "image": "assets/m6-cycle1-vector-frame-baseline.png",
+    "source": "runs/workflow-binary-20260910-155941-b3b13d0e/task-3-pair-1-baseline/perspective.png",
+    "sha256": "3d3697cf62bb65aa61f52e99d051ab4415ce7d8284da14b73563fcacfb4291da",
+    "report": "workflow/GRASSHOPPER.md",
+    "status": "Graph and outputs passed",
+    "caption": "First fixed pair; description intervention rejected on failed-call gate.",
+    "kind": "actual_rhino_capture"
+  },
+  {
+    "id": "m6-cycle1-vector-frame-candidate",
+    "title": "M6 trial \u00b7 vector-frame \u00b7 candidate",
+    "image": "assets/m6-cycle1-vector-frame-candidate.png",
+    "source": "runs/workflow-binary-20260910-155941-b3b13d0e/task-3-pair-1-candidate/perspective.png",
+    "sha256": "3d3697cf62bb65aa61f52e99d051ab4415ce7d8284da14b73563fcacfb4291da",
+    "report": "workflow/GRASSHOPPER.md",
+    "status": "Graph and outputs passed",
+    "caption": "First fixed pair; description intervention rejected on failed-call gate.",
+    "kind": "actual_rhino_capture"
+  }
+]

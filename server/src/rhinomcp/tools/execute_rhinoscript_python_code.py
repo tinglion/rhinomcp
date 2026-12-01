@@ -1,16 +1,28 @@
 import os
 
-from mcp.server.fastmcp import Context
+from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 from rhinomcp.server import get_rhino_connection, mcp, logger
 from typing import Any, Dict
 
 
 def _enabled() -> bool:
-    return os.getenv("RHINO_MCP_ENABLE_RHINOSCRIPT", "1").lower() not in ("0", "false", "no")
+    return os.getenv("RHINO_MCP_ENABLE_RHINOSCRIPT", "1").lower() not in (
+        "0",
+        "false",
+        "no",
+    )
 
 
-@mcp.tool(annotations=ToolAnnotations(destructiveHint=True, openWorldHint=True))
+@mcp.tool(
+    title="Run RhinoScript Python code",
+    annotations=ToolAnnotations(
+        title="Run RhinoScript Python code",
+        read_only_hint=False,
+        destructive_hint=True,
+        open_world_hint=False,
+    ),
+)
 def execute_rhinoscript_python_code(
     ctx: Context,
     code: str,
@@ -69,7 +81,10 @@ def execute_rhinoscript_python_code(
     - output: Any print() output from the script
     - message: Error message if failed
 
-    Any changes made to the document will be undone if the script fails.
+    Document changes the script makes are recorded as one undo step, so a
+    single `undo` reverses them, including after a script that fails partway.
+    They are not rolled back automatically. Files written, network calls and
+    processes started by the script are outside Rhino's undo and stay.
 
     Safety: this tool runs arbitrary Python inside Rhino. Gated by the
     RHINO_MCP_ENABLE_RHINOSCRIPT env var (default on for local dev). Set to
@@ -80,11 +95,11 @@ def execute_rhinoscript_python_code(
         return {
             "success": False,
             "message": "execute_rhinoscript_python_code is disabled. "
-                       "Set RHINO_MCP_ENABLE_RHINOSCRIPT=1 to enable.",
+            "Set RHINO_MCP_ENABLE_RHINOSCRIPT=1 to enable.",
         }
     try:
         rhino = get_rhino_connection()
         return rhino.send_command("execute_rhinoscript_python_code", {"code": code})
     except Exception as e:
         logger.error(f"Error executing code: {str(e)}")
-        return {"success": False, "message": str(e)}
+        raise

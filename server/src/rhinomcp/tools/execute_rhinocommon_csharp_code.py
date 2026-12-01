@@ -1,6 +1,6 @@
 import os
 
-from mcp.server.fastmcp import Context
+from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 from rhinomcp.server import get_rhino_connection, mcp, logger
 from typing import Any, Dict
@@ -10,7 +10,15 @@ def _enabled() -> bool:
     return os.getenv("RHINO_MCP_ENABLE_CSHARP", "1").lower() not in ("0", "false", "no")
 
 
-@mcp.tool(annotations=ToolAnnotations(destructiveHint=True, openWorldHint=True))
+@mcp.tool(
+    title="Run RhinoCommon C# code",
+    annotations=ToolAnnotations(
+        title="Run RhinoCommon C# code",
+        read_only_hint=False,
+        destructive_hint=True,
+        open_world_hint=False,
+    ),
+)
 def execute_rhinocommon_csharp_code(
     ctx: Context,
     code: str,
@@ -80,7 +88,10 @@ def execute_rhinocommon_csharp_code(
     - output: Any output from output.AppendLine() calls
     - message: Error message if failed (includes compilation errors)
 
-    Any changes made to the document will be undone if the script fails.
+    Document changes the script makes are recorded as one undo step, so a
+    single `undo` reverses them, including after a script that fails partway.
+    They are not rolled back automatically. Files written, network calls and
+    processes started by the script are outside Rhino's undo and stay.
 
     Safety: this tool compiles+runs arbitrary C# inside Rhino. Gated by the
     RHINO_MCP_ENABLE_CSHARP env var (default on for local dev). Set to "0"
@@ -91,7 +102,7 @@ def execute_rhinocommon_csharp_code(
         return {
             "success": False,
             "message": "execute_rhinocommon_csharp_code is disabled. "
-                       "Set RHINO_MCP_ENABLE_CSHARP=1 to enable.",
+            "Set RHINO_MCP_ENABLE_CSHARP=1 to enable.",
         }
     try:
         logger.info("Executing RhinoCommon C# code")
@@ -100,4 +111,4 @@ def execute_rhinocommon_csharp_code(
 
     except Exception as e:
         logger.error(f"Error executing C# code: {str(e)}")
-        return {"success": False, "message": str(e)}
+        raise

@@ -1,14 +1,23 @@
 """Grasshopper batched graph mutation tools."""
 
 from typing import Any, Dict, List, Optional
+from mcp.types import ToolAnnotations
 
-from mcp.server.fastmcp import Context
+from mcp.server.mcpserver import Context
 
 from rhinomcp.server import mcp
 from rhinomcp.tools._grasshopper_common import send_grasshopper_command
 
 
-@mcp.tool()
+@mcp.tool(
+    title="Mutate Grasshopper graph",
+    annotations=ToolAnnotations(
+        title="Mutate Grasshopper graph",
+        read_only_hint=False,
+        destructive_hint=False,
+        open_world_hint=False,
+    ),
+)
 def gh_mutate_graph(
     ctx: Context,
     operations: List[Dict[str, Any]],

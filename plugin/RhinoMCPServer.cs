@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
@@ -32,12 +33,27 @@ namespace RhinoMCPPlugin
         // open with ('{' or whitespace), so the sniff is unambiguous.
         private const int FrameHeaderSize = 4;
         private const int MaxFrameSize = 64 * 1024 * 1024;
+        // Nesting limit for every incoming command, set explicitly rather than
+        // left to the Newtonsoft default. 64 levels is far beyond any contract
+        // (gh_build_graph, the deepest, nests under ten).
+        private const int MaxJsonDepth = 64;
 
         private enum ClientProtocol
         {
             Undecided,
             Framed,
             Legacy
+        }
+
+        public enum StartResult
+        {
+            Started,
+            AlreadyRunning,
+            // The port is bound by another process (typically another Rhino
+            // running mcpstart) or reserved by the OS. Callers scanning a port
+            // range move on to the next port; anything else is a real failure.
+            PortUnavailable,
+            Failed
         }
 
         private string host;
@@ -47,6 +63,10 @@ namespace RhinoMCPPlugin
         private Thread serverThread;
         private readonly object lockObject = new object();
         private RhinoMCPFunctions handler;
+        // Open connections by connection number, so mcpstatus can list them
+        // and Stop() can close them instead of waiting for each handler's poll.
+        private readonly ConcurrentDictionary<int, ClientConnection> clients = new ConcurrentDictionary<int, ClientConnection>();
+        private int connectionCounter;
 
         public RhinoMCPServer(string host = "127.0.0.1", int port = 1999)
         {
@@ -58,15 +78,23 @@ namespace RhinoMCPPlugin
             this.handler = new RhinoMCPFunctions();
         }
 
+        public string Host => host;
+        public int Port => port;
+        public DateTime StartedAt { get; private set; }
 
-        public void Start()
+        public IReadOnlyList<ClientConnection> ConnectedClients()
         {
+            return clients.Values.OrderBy(c => c.Id).ToList();
+        }
+
+        public StartResult Start(out string error)
+        {
+            error = null;
             lock (lockObject)
             {
                 if (running)
                 {
-                    RhinoApp.WriteLine("Server is already running");
-                    return;
+                    return StartResult.AlreadyRunning;
                 }
 
                 running = true;
@@ -84,12 +112,23 @@ namespace RhinoMCPPlugin
                 serverThread.IsBackground = true;
                 serverThread.Start();
 
-                RhinoApp.WriteLine($"RhinoMCP server started on {host}:{port}");
+                StartedAt = DateTime.Now;
+                return StartResult.Started;
+            }
+            catch (SocketException e) when (e.SocketErrorCode == SocketError.AddressAlreadyInUse ||
+                                             e.SocketErrorCode == SocketError.AccessDenied)
+            {
+                // AccessDenied is what Windows reports for ports inside an
+                // excluded range (Hyper-V/WSL reservations) or held exclusively.
+                error = e.Message;
+                Stop();
+                return StartResult.PortUnavailable;
             }
             catch (Exception e)
             {
-                RhinoApp.WriteLine($"Failed to start server: {e.Message}");
+                error = e.Message;
                 Stop();
+                return StartResult.Failed;
             }
         }
 
@@ -98,6 +137,20 @@ namespace RhinoMCPPlugin
             lock (lockObject)
             {
                 running = false;
+            }
+
+            // Drop open connections so their handler threads exit now and the
+            // MCP clients see the disconnect instead of a hang.
+            foreach (var pair in clients)
+            {
+                try
+                {
+                    pair.Value.Tcp.Close();
+                }
+                catch
+                {
+                    // Ignore errors on closing
+                }
             }
 
             // Close listener
@@ -127,8 +180,6 @@ namespace RhinoMCPPlugin
                 }
                 serverThread = null;
             }
-
-            RhinoApp.WriteLine("RhinoMCP server stopped");
         }
 
         private void ServerLoop()
@@ -145,7 +196,9 @@ namespace RhinoMCPPlugin
                     TcpClient client = listener.AcceptTcpClient();
                     RhinoApp.WriteLine($"Connected to client: {client.Client.RemoteEndPoint}");
 
-                    Thread clientThread = new Thread(() => HandleClient(client));
+                    var connection = new ClientConnection(Interlocked.Increment(ref connectionCounter), client);
+                    clients[connection.Id] = connection;
+                    Thread clientThread = new Thread(() => HandleClient(connection));
                     clientThread.IsBackground = true;
                     clientThread.Start();
                 }
@@ -176,12 +229,22 @@ namespace RhinoMCPPlugin
             }
         }
 
-        private void HandleClient(TcpClient client)
+        private void HandleClient(ClientConnection connection)
         {
             RhinoApp.WriteLine("Client handler started");
 
+            TcpClient client = connection.Tcp;
+            // Off the accept loop: looking up the owning process takes a few ms.
+            string identity = ClientIdentity.Describe(connection.RemoteEndPoint, port);
+            if (identity != null)
+            {
+                connection.Description = identity;
+                RhinoApp.WriteLine($"MCP client: {identity}");
+            }
+
             byte[] buffer = new byte[8192];
             var pending = new List<byte>();
+            var legacyScanner = new LegacyMessageScanner();
             ClientProtocol protocol = ClientProtocol.Undecided;
 
             try
@@ -222,7 +285,7 @@ namespace RhinoMCPPlugin
                                     JObject framedCommand;
                                     try
                                     {
-                                        framedCommand = JObject.Parse(framedJson);
+                                        framedCommand = ParseCommand(framedJson);
                                     }
                                     catch (JsonException ex)
                                     {
@@ -230,59 +293,77 @@ namespace RhinoMCPPlugin
                                         // matched) but the payload isn't valid
                                         // JSON. Framing already located the next
                                         // frame, so answer this one with an error
-                                        // and keep the connection instead of
-                                        // dropping every command queued behind it.
-                                        // Routed through the UI thread like every
-                                        // other write so responses stay
-                                        // single-writer and in send order.
-                                        string detail = ex.Message;
-                                        RhinoApp.InvokeOnUiThread(new Action(() =>
-                                        {
-                                            try
-                                            {
-                                                WriteMessage(stream, new JObject
-                                                {
-                                                    ["status"] = "error",
-                                                    ["message"] = $"Invalid JSON in framed message: {detail}"
-                                                }.ToString(), framed: true);
-                                            }
-                                            catch
-                                            {
-                                                RhinoApp.WriteLine("Failed to send error response - client disconnected");
-                                            }
-                                        }));
+                                        // and keep the connection.
+                                        SendError(stream, $"Invalid JSON in framed message: {ex.Message}", framed: true);
                                         continue;
                                     }
-                                    DispatchCommand(framedCommand, stream, framed: true);
+                                    DispatchCommand(framedCommand, stream, framed: true, connection);
                                 }
                             }
                             else
                             {
-                                // Legacy client: bare JSON, no framing. Keep
-                                // the original semantics: try to parse the
-                                // whole accumulation, wait for more on failure.
-                                string incompleteData = Encoding.UTF8.GetString(pending.ToArray());
-                                try
+                                // Legacy client: bare JSON objects, no header.
+                                // The scanner finds where each object ends, so a
+                                // message that hasn't fully arrived is told
+                                // apart from one that is complete but invalid,
+                                // and the buffer can't grow past MaxFrameSize.
+                                string fatalError = null;
+                                while (true)
                                 {
-                                    JObject command = JObject.Parse(incompleteData);
-                                    pending.Clear();
-                                    DispatchCommand(command, stream, framed: false);
+                                    LegacyScan scan = legacyScanner.Scan(pending, out string legacyJson, out fatalError);
+                                    if (scan != LegacyScan.Complete) break;
+
+                                    JObject legacyCommand;
+                                    try
+                                    {
+                                        legacyCommand = ParseCommand(legacyJson);
+                                    }
+                                    catch (JsonException ex)
+                                    {
+                                        // Complete but invalid: its bytes are
+                                        // already consumed, so answer it and go
+                                        // on with whatever follows.
+                                        SendError(stream, $"Invalid JSON: {ex.Message}", framed: false);
+                                        continue;
+                                    }
+                                    DispatchCommand(legacyCommand, stream, framed: false, connection);
                                 }
-                                catch (JsonException)
+
+                                if (fatalError != null)
                                 {
-                                    // Incomplete JSON data, wait for more
+                                    // No way to find where the next message
+                                    // starts. Answer, give the UI thread a moment
+                                    // to write that answer, then drop the client.
+                                    RhinoApp.WriteLine($"Dropping client: {fatalError}");
+                                    using (var written = new ManualResetEventSlim(false))
+                                    {
+                                        SendError(stream, fatalError, framed: false, written);
+                                        written.Wait(TimeSpan.FromSeconds(2));
+                                    }
+                                    break;
                                 }
                             }
                         }
                         else
                         {
-                            // No data available, sleep a bit to prevent CPU overuse
-                            Thread.Sleep(50);
+                            // Wait up to 1 s for data or a peer close. A socket that
+                            // turns readable with nothing to read has been closed by
+                            // the client; without this check the handler thread
+                            // outlives every connection and wakes forever.
+                            if (client.Client.Poll(1_000_000, SelectMode.SelectRead) && client.Available == 0)
+                            {
+                                RhinoApp.WriteLine("Client disconnected");
+                                break;
+                            }
                         }
                     }
                     catch (Exception e)
                     {
-                        RhinoApp.WriteLine($"Error receiving data: {e.Message}");
+                        // After Stop() the socket was closed under us on purpose.
+                        if (IsRunning())
+                        {
+                            RhinoApp.WriteLine($"Error receiving data: {e.Message}");
+                        }
                         break;
                     }
                 }
@@ -293,6 +374,10 @@ namespace RhinoMCPPlugin
             }
             finally
             {
+                clients.TryRemove(connection.Id, out _);
+                // An undo group this client began must not outlive it, or every
+                // later edit would join that group's undo step.
+                RhinoApp.InvokeOnUiThread(new Action(() => handler.ClientDisconnected(connection.Id)));
                 try
                 {
                     client.Close();
@@ -349,16 +434,146 @@ namespace RhinoMCPPlugin
             return true;
         }
 
-        private void DispatchCommand(JObject command, NetworkStream stream, bool framed)
+        // Parses one command with an explicit nesting limit. Same rules as
+        // JObject.Parse otherwise: one JSON object, nothing after it but
+        // comments.
+        private static JObject ParseCommand(string json)
+        {
+            using (var reader = new JsonTextReader(new System.IO.StringReader(json)) { MaxDepth = MaxJsonDepth })
+            {
+                JObject command = JObject.Load(reader);
+                while (reader.Read())
+                {
+                    // Trailing content other than comments throws here.
+                }
+                return command;
+            }
+        }
+
+        // Writes an error reply through the UI thread like every other write, so
+        // responses stay single-writer and in send order. `written` is set once
+        // the write has been attempted.
+        private static void SendError(NetworkStream stream, string message, bool framed, ManualResetEventSlim written = null)
+        {
+            RhinoApp.InvokeOnUiThread(new Action(() =>
+            {
+                try
+                {
+                    WriteMessage(stream, new JObject
+                    {
+                        ["status"] = "error",
+                        ["message"] = message
+                    }.ToString(), framed);
+                }
+                catch
+                {
+                    RhinoApp.WriteLine("Failed to send error response - client disconnected");
+                }
+                finally
+                {
+                    written?.Set();
+                }
+            }));
+        }
+
+        private enum LegacyScan
+        {
+            Incomplete,
+            Complete,
+            Fatal
+        }
+
+        // Finds message boundaries in a legacy (unframed) byte stream: a message
+        // is one JSON object, and it ends where the braces and brackets opened
+        // outside strings balance again. Scanning resumes where it stopped, so
+        // each byte is looked at once however the message arrives. Multi-byte
+        // UTF-8 sequences never contain an ASCII byte, so scanning bytes is
+        // safe. Only boundaries are found here; ParseCommand judges validity.
+        private sealed class LegacyMessageScanner
+        {
+            private int position;
+            private int depth;
+            private bool started;
+            private bool inString;
+            private bool escaped;
+
+            public LegacyScan Scan(List<byte> pending, out string json, out string fatalError)
+            {
+                json = null;
+                fatalError = null;
+                for (; position < pending.Count; position++)
+                {
+                    byte b = pending[position];
+                    if (!started)
+                    {
+                        if (b == (byte)' ' || b == (byte)'\t' || b == (byte)'\r' || b == (byte)'\n') continue;
+                        if (b != (byte)'{')
+                        {
+                            fatalError = "Invalid message: each command must be a JSON object starting with '{'";
+                            Consume(pending, pending.Count);
+                            return LegacyScan.Fatal;
+                        }
+                        started = true;
+                        depth = 1;
+                        continue;
+                    }
+
+                    if (inString)
+                    {
+                        if (escaped) escaped = false;
+                        else if (b == (byte)'\\') escaped = true;
+                        else if (b == (byte)'"') inString = false;
+                        continue;
+                    }
+
+                    if (b == (byte)'"')
+                    {
+                        inString = true;
+                    }
+                    else if (b == (byte)'{' || b == (byte)'[')
+                    {
+                        depth++;
+                    }
+                    else if ((b == (byte)'}' || b == (byte)']') && --depth == 0)
+                    {
+                        int length = position + 1;
+                        json = Encoding.UTF8.GetString(pending.GetRange(0, length).ToArray());
+                        Consume(pending, length);
+                        return LegacyScan.Complete;
+                    }
+                }
+
+                if (pending.Count > MaxFrameSize)
+                {
+                    fatalError = $"Message exceeds {MaxFrameSize} bytes without a complete JSON object";
+                    Consume(pending, pending.Count);
+                    return LegacyScan.Fatal;
+                }
+                return LegacyScan.Incomplete;
+            }
+
+            private void Consume(List<byte> pending, int count)
+            {
+                pending.RemoveRange(0, count);
+                position = 0;
+                depth = 0;
+                started = false;
+                inString = false;
+                escaped = false;
+            }
+        }
+
+        private void DispatchCommand(JObject command, NetworkStream stream, bool framed, ClientConnection connection)
         {
             // Execute command on Rhino's main thread. Posts are processed in
             // order, so pipelined framed commands get their responses in the
             // order the commands were sent.
             RhinoApp.InvokeOnUiThread(new Action(() =>
             {
+                connection.RecordCommand(command["type"]?.ToString());
                 try
                 {
-                    JObject response = ExecuteCommand(command);
+                    JObject response = ExecuteCommand(command, connection);
                     string responseJson = JsonConvert.SerializeObject(response);
 
                     try
@@ -410,8 +625,20 @@ namespace RhinoMCPPlugin
             stream.Write(message, 0, message.Length);
         }
 
-        private JObject ExecuteCommand(JObject command)
+        private JObject ExecuteCommand(JObject command, ClientConnection connection)
         {
+            // Handlers that act per client (undo groups) read the caller here: its
+            // connection, and the session token a client may put on the envelope
+            // so it stays the same client across reconnects. Restored rather than
+            // cleared: capture_viewport calls RhinoApp.Wait, which can run another
+            // client's queued command inside this one.
+            var previousClient = this.handler.CurrentClient;
+            var previousSession = this.handler.CurrentSession;
+            this.handler.CurrentClient = connection;
+            this.handler.CurrentSession = command["session"]?.Type == JTokenType.String
+                ? command["session"].ToString()
+                : null;
+            this.handler.KeepUndoGroupAlive();
             try
             {
                 string cmdType = command["type"]?.ToString();
@@ -437,6 +664,12 @@ namespace RhinoMCPPlugin
                     ["status"] = "error",
                     ["message"] = e.Message
                 };
+            }
+            finally
+            {
+                this.handler.KeepUndoGroupAlive();
+                this.handler.CurrentClient = previousClient;
+                this.handler.CurrentSession = previousSession;
             }
         }
 
@@ -474,7 +707,9 @@ namespace RhinoMCPPlugin
             // A supported dry_run previews its result and touches nothing, so it
             // opens no undo record; needsUndo also gates the perception blocks, so
             // a preview reports no _delta or _health, which is correct.
-            bool needsUndo = !entry.ReadOnly && !(dryRunRequested && entry.SupportsDryRun);
+            // ManagesUndo commands (undo, redo, undo groups) handle undo records
+            // themselves, so they get no record of their own here either.
+            bool needsUndo = !entry.ReadOnly && !entry.ManagesUndo && !(dryRunRequested && entry.SupportsDryRun);
 
             // A change-delta or health report only makes sense for a mutating
             // command, and only when the client asked for it. Snapshot the
@@ -491,12 +726,18 @@ namespace RhinoMCPPlugin
             uint record = 0;
             if (needsUndo)
             {
+                // Inside an open undo group Rhino declines this record (returns
+                // 0) and the command's changes land in the group's record.
+                this.handler.NoteMutatingCommandForUndoGroup(doc);
                 record = doc.BeginUndoRecord($"MCP: {cmdType}");
             }
 
             try
             {
                 JObject result = entry.Handler(parameters);
+                // A caller whose undo group ended without its asking learns it on
+                // its next change, not only at end_undo_group.
+                if (needsUndo) this.handler.AttachUndoGroupNotice(result);
                 if ((wantDelta || wantHealth) && result != null)
                 {
                     var idsAfter = this.handler.SnapshotObjectIds(doc);
@@ -519,19 +760,29 @@ namespace RhinoMCPPlugin
             catch (Exception e)
             {
                 RhinoApp.WriteLine($"Error in handler: {e.Message}");
-                return new JObject
+                var error = new JObject
                 {
                     ["status"] = "error",
                     ["message"] = e.Message
                 };
+                if (e is McpException coded)
+                {
+                    error["code"] = coded.Code;
+                    if (!string.IsNullOrEmpty(coded.Guidance))
+                        error["guidance"] = coded.Guidance;
+                }
+                return error;
             }
             finally
             {
-                if (needsUndo)
+                // 0 means Rhino declined the record because another one (an undo
+                // group's, or a running Rhino command's) is collecting changes.
+                // That record is not ours to end.
+                if (record != 0)
                 {
                     doc.EndUndoRecord(record);
                 }
             }
         }
     }
-}
+}
